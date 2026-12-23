@@ -1,0 +1,171 @@
+name: wordpress_org
+base_url: https://wordpress.org
+source: https://wordpress.org/news/
+kind: wordpress
+note: 'WordPress site: reading its public REST API (JSON, 100 posts per request) instead of HTML pages.'
+settings:
+  delay: 0.5
+  concurrency: 4
+  timeout: 20.0
+  retries: 3
+  respect_robots: true
+  render_js: false
+  user_agent: Mozilla/5.0 (compatible; scrapeapi/0.2; +https://pypi.org/project/scrapeapi/)
+  cache_ttl: 300
+endpoints:
+  posts:
+    description: Posts from the WordPress REST API (100 per request)
+    source: json
+    url: https://wordpress.org/news/wp-json/wp/v2/posts?per_page=100&page={page}&_fields=id,title,link,date,excerpt,author,categories,yoast_head_json.og_image
+    params:
+      page:
+        type: int
+        default: 1
+        description: Page number, starting at 1
+    items: $
+    fields:
+      id:
+        path: id
+      title:
+        path: title.rendered
+        type: html
+      url:
+        path: link
+        type: url
+      date:
+        path: date
+      excerpt:
+        path: excerpt.rendered
+        type: html
+      author:
+        path: author
+      categories:
+        path: categories
+        many: true
+      image:
+        path: yoast_head_json.og_image.0.url
+        type: image
+    page_size: 100
+  search:
+    description: Search posts
+    source: json
+    url: https://wordpress.org/news/wp-json/wp/v2/posts?search={q}&per_page=100&page={page}&_fields=id,title,link,date,excerpt,author,categories,yoast_head_json.og_image
+    params:
+      q:
+        type: str
+        required: true
+      page:
+        type: int
+        default: 1
+        description: Page number, starting at 1
+    items: $
+    fields:
+      id:
+        path: id
+      title:
+        path: title.rendered
+        type: html
+      url:
+        path: link
+        type: url
+      date:
+        path: date
+      excerpt:
+        path: excerpt.rendered
+        type: html
+      author:
+        path: author
+      categories:
+        path: categories
+        many: true
+      image:
+        path: yoast_head_json.og_image.0.url
+        type: image
+    page_size: 100
+  post:
+    description: One post with its full text
+    source: json
+    url: https://wordpress.org/news/wp-json/wp/v2/posts/{id}
+    params:
+      id:
+        type: int
+        required: true
+    fields:
+      id:
+        path: id
+      title:
+        path: title.rendered
+        type: html
+      url:
+        path: link
+        type: url
+      date:
+        path: date
+      excerpt:
+        path: excerpt.rendered
+        type: html
+      author:
+        path: author
+      categories:
+        path: categories
+        many: true
+      image:
+        path: yoast_head_json.og_image.0.url
+        type: image
+      content:
+        path: content.rendered
+        type: html
+  pages:
+    description: Pages
+    source: json
+    url: https://wordpress.org/news/wp-json/wp/v2/pages?per_page=100&page={page}&_fields=id,title,link,date,excerpt,author,categories,yoast_head_json.og_image
+    params:
+      page:
+        type: int
+        default: 1
+        description: Page number, starting at 1
+    items: $
+    fields:
+      id:
+        path: id
+      title:
+        path: title.rendered
+        type: html
+      url:
+        path: link
+        type: url
+      date:
+        path: date
+      excerpt:
+        path: excerpt.rendered
+        type: html
+      author:
+        path: author
+      image:
+        path: yoast_head_json.og_image.0.url
+        type: image
+    page_size: 100
+  categories:
+    description: Categories
+    source: json
+    url: https://wordpress.org/news/wp-json/wp/v2/categories?per_page=100&page={page}
+    params:
+      page:
+        type: int
+        default: 1
+        description: Page number, starting at 1
+    items: $
+    fields:
+      id:
+        path: id
+      name:
+        path: name
+        type: html
+      slug:
+        path: slug
+      count:
+        path: count
+      url:
+        path: link
+        type: url
+    page_size: 100

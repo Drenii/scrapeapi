@@ -1,0 +1,67 @@
+name: books_toscrape_com
+base_url: https://books.toscrape.com
+source: https://books.toscrape.com/
+settings:
+  delay: 1.0
+  timeout: 20.0
+  respect_robots: true
+  render_js: false
+  user_agent: Mozilla/5.0 (compatible; scrapeapi/0.1; +https://pypi.org/project/scrapeapi/)
+  cache_ttl: 300
+endpoints:
+  products:
+    description: List of products (20 per page) from https://books.toscrape.com/
+    url: https://books.toscrape.com/catalogue/page-{page}.html
+    params:
+      page:
+        type: int
+        default: 1
+        description: Page number, starting at 1
+    items: li.col-lg-3.col-md-3.col-sm-4.col-xs-6
+    fields:
+      title:
+        selector: article.product_pod > h3 > a
+        attr: title
+      price:
+        selector: article.product_pod > div.product_price > p.price_color
+        type: price
+      url:
+        selector: article.product_pod > div.image_container > a
+        attr: href
+        type: url
+      image:
+        selector: article.product_pod > div.image_container > a > img.thumbnail
+        attr: src
+        type: image
+      rating:
+        selector: article.product_pod > p.star-rating
+        attr: class
+        type: rating
+      availability:
+        selector: article.product_pod > div.product_price
+  product:
+    description: One product, by the 'url' value from /products
+    url: '{url}'
+    params:
+      url:
+        type: url
+        required: true
+        description: Link to the product page
+    fields:
+      title:
+        selector: h1
+      price:
+        selector: p.price_color
+        type: price
+      image:
+        selector: img
+        attr: src
+        type: image
+      description:
+        selector: meta[name="description"]
+        attr: content
+      availability:
+        selector: p.instock.availability
+      specs:
+        selector: table.table.table-striped
+        type: table

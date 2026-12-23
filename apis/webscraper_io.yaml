@@ -1,0 +1,90 @@
+name: webscraper_io
+base_url: https://webscraper.io
+source: https://webscraper.io/test-sites/e-commerce/static/phones/touch
+kind: html
+note: 'No API or data inside the page found: reading the HTML layout with CSS selectors.'
+formats:
+- kind: html
+  note: The HTML layout, read with CSS selectors.
+  items_per_request: 6
+  used: true
+- kind: sitemap
+  note: 'sitemap.xml: an index of 3 sitemaps.'
+  used: false
+crawl:
+  list: products
+  detail: product
+  param: url
+  field: url
+settings:
+  delay: 0.5
+  concurrency: 4
+  timeout: 20.0
+  retries: 3
+  respect_robots: true
+  render_js: false
+  user_agent: Mozilla/5.0 (compatible; scrapeapi/0.2; +https://pypi.org/project/scrapeapi/)
+  cache_ttl: 300
+endpoints:
+  products:
+    description: Products (6 per page), read from the HTML of https://webscraper.io/test-sites/e-commerce/static/phones/touch
+    url: https://webscraper.io/test-sites/e-commerce/static/phones/touch?page={page}
+    params:
+      page:
+        type: int
+        default: 1
+        description: Page number, starting at 1
+    items: div.col-lg-4.col-md-4.col-xl-4
+    fields:
+      title:
+        selector: div.card.thumbnail > div.product-wrapper.card-body > div.caption > h4:nth-of-type(2) > a.title
+      price:
+        selector: div.card.thumbnail > div.product-wrapper.card-body > div.caption > h4.price.float-end.card-title.pull-right
+        type: price
+      url:
+        selector: div.card.thumbnail > div.product-wrapper.card-body > div.caption > h4:nth-of-type(2) > a.title
+        attr: href
+        type: url
+      rating:
+        selector: div.card.thumbnail > div.product-wrapper.card-body > div.ratings > p:nth-of-type(2)
+        attr: data-rating
+        type: rating
+      description:
+        selector: div.card.thumbnail > div.product-wrapper.card-body > div.caption > p.description.card-text
+      review_count:
+        selector: div.card.thumbnail > div.product-wrapper.card-body > div.ratings > p.review-count.float-end
+  product:
+    description: One product with all its details, by the 'url' value from /products
+    url: '{url}'
+    params:
+      url:
+        type: url
+        required: true
+        description: Link to the product page
+    fields:
+      title:
+        selector: h1
+      price:
+        selector: '[itemprop="price"]'
+        type: price
+      image:
+        selector: meta[property="og:image"]
+        attr: content
+        type: image
+      description:
+        selector: meta[name="description"]
+        attr: content
+  sitemap:
+    description: Every page address the site lists in its sitemap.xml (1000 per page)
+    source: sitemap
+    url: https://webscraper.io/sitemap.xml
+    params:
+      match:
+        type: str
+        description: Only addresses containing this text (or matching this regex)
+      page:
+        type: int
+        default: 1
+        description: Page number, starting at 1
+    items: $
+    page_size: 1000

@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>scrapeapi studio</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --ink: #16181d; --muted: #646b78; --line: #e3e6eb;
+    --accent: #4f46e5; --accent-ink: #fff; --accent-soft: #eef0ff; --ok: #0f8a5f; --err: #c4302b;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111318; --panel: #1a1d24; --ink: #e8eaef; --muted: #9aa1ad; --line: #2b2f39;
+            --accent: #8b85ff; --accent-ink: #111; --accent-soft: #24243b; --ok: #3fcf8e; --err: #ff6b63;
+            color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  a { color: var(--accent); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  header.top { display: flex; align-items: center; gap: 12px; padding: 14px 28px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .logo { font-weight: 700; letter-spacing: -.02em; font-size: 18px; }
+  .logo span { color: var(--accent); }
+  .top .spacer { flex: 1; }
+  .top a { font-size: 14px; text-decoration: none; }
+
+  .hero { max-width: 880px; margin: 36px auto 8px; padding: 0 24px; text-align: center; }
+  .hero h1 { font-size: 32px; letter-spacing: -.03em; margin: 0 0 6px; }
+  .hero p { color: var(--muted); margin: 0 0 22px; }
+  form.gen { display: flex; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px; box-shadow: 0 4px 18px rgb(0 0 0 / .05); }
+  form.gen input[type=text] { flex: 1; border: 0; background: transparent; padding: 10px 12px; outline: none; font-size: 16px; min-width: 0; }
+  .options { display: flex; gap: 18px; justify-content: center; align-items: center; margin-top: 12px; color: var(--muted); font-size: 14px; flex-wrap: wrap; }
+  .options input[type=text] { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 4px 8px; width: 170px; }
+  .examples { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .chip { display: inline-block; border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 2px 10px; margin: 3px 2px; cursor: pointer; font-size: 13px; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 9px; padding: 7px 14px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.danger:hover { border-color: var(--err); color: var(--err); }
+  .btn:disabled { opacity: .55; cursor: progress; }
+  .btn.small { padding: 4px 10px; font-size: 13px; }
+
+  .status { max-width: 880px; margin: 14px auto 0; padding: 0 24px; min-height: 24px; text-align: center; font-size: 14px; }
+  .status.err { color: var(--err); } .status.ok { color: var(--ok); }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 22px; max-width: 1280px; margin: 22px auto 60px; padding: 0 24px; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+  aside h2, .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 6px 0 10px; font-weight: 600; }
+  .site-item { display: block; width: 100%; text-align: left; border: 1px solid transparent; background: none; border-radius: 10px; padding: 9px 11px; cursor: pointer; margin-bottom: 4px; }
+  .site-item:hover { background: var(--panel); border-color: var(--line); }
+  .site-item.active { background: var(--accent-soft); border-color: var(--accent); }
+  .site-item .n { font-weight: 600; font-size: 14px; word-break: break-all; }
+  .site-item .s { font-size: 12px; color: var(--muted); word-break: break-all; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 2px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-bottom: 18px; }
+  .site-head { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .site-head h2 { margin: 0; font-size: 22px; letter-spacing: -.02em; word-break: break-all; }
+  .site-head .meta { color: var(--muted); font-size: 14px; word-break: break-all; }
+  .site-head .actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .badge { display: inline-block; vertical-align: 3px; font-size: 12px; font-weight: 600; letter-spacing: 0; border-radius: 99px; padding: 2px 9px; }
+  .badge.fast { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+  .badge.slow { background: var(--accent-soft); color: var(--muted); }
+  .note { font-size: 14px; margin-top: 6px; max-width: 70ch; }
+  table.formats { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; }
+  table.formats th { position: static; }
+  table.formats tr.used td { background: color-mix(in srgb, var(--ok) 7%, transparent); }
+
+  .ep-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .method { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--ok); border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; }
+  .path { font-family: var(--mono); font-weight: 600; }
+  .desc { color: var(--muted); font-size: 14px; margin: 4px 0 12px; }
+  .fields { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .field { font-family: var(--mono); font-size: 12px; background: var(--accent-soft); border-radius: 6px; padding: 2px 7px; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+  .controls label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+  .controls input, .controls select { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 9px; min-width: 90px; }
+  .controls input.wide { min-width: min(420px, 70vw); }
+  .divider { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
+
+  .urlbox { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-family: var(--mono); font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 6px 6px 10px; }
+  .urlbox code { flex: 1; overflow-x: auto; white-space: nowrap; }
+  .tabs { display: flex; gap: 4px; margin: 14px 0 8px; border-bottom: 1px solid var(--line); }
+  .tab { border: 0; background: none; padding: 6px 12px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: 14px; }
+  .tab.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  .result-meta { font-size: 13px; color: var(--muted); margin: 6px 0; }
+  pre { font-family: var(--mono); font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow: auto; max-height: 520px; margin: 0; }
+  .table-wrap { overflow: auto; max-height: 560px; border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { position: sticky; top: 0; background: var(--panel); font-size: 12px; color: var(--muted); font-weight: 600; z-index: 1; }
+  td img { width: 54px; height: 54px; object-fit: contain; border-radius: 6px; background: var(--bg); }
+  td .tag { display: inline-block; background: var(--accent-soft); border-radius: 5px; padding: 0 6px; margin: 1px; font-size: 12px; }
+  td .kv { font-size: 12.5px; } td .kv b { font-weight: 600; }
+  td.long { min-width: 260px; max-width: 460px; }
+  .muted { color: var(--muted); }
+  textarea.spec { width: 100%; min-height: 380px; font-family: var(--mono); font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; resize: vertical; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .welcome { text-align: center; color: var(--muted); padding: 50px 20px; }
+  .welcome b { color: var(--ink); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">scrape<span>api</span> studio</div>
+  <div class="spacer"></div>
+  <a href="/api/docs" target="_blank">Studio API docs</a>
+</header>
+
+<section class="hero">
+  <h1>Turn any website into an API</h1>
+  <p>Paste the address of a shop, catalogue, blog, or an API. scrapeapi finds the fastest way to read its data (the site's own API, a platform API, data inside the page, or the HTML itself) and gives you one API to call from anywhere.</p>
+  <form class="gen" id="gen-form">
+    <input type="text" id="url" placeholder="https://books.toscrape.com/" autocomplete="off" required>
+    <button class="btn primary" id="gen-btn" type="submit">Generate API</button>
+  </form>
+  <div class="options">
+    <label title="Opens the page once in a headless browser to find the hidden API it loads its data from">Find hidden APIs with a browser
+      <select id="browser" style="border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:3px 6px">
+        <option value="auto">when needed</option><option value="always">always</option><option value="never">never</option>
+      </select></label>
+    <label title="Slowest: renders every page in a browser. Only for sites where nothing else works"><input type="checkbox" id="render-js"> Render every page in a browser</label>
+    <label>Name <input type="text" id="api-name" placeholder="optional"></label>
+  </div>
+  <div class="examples">Try:
+    <span class="chip" data-url="https://books.toscrape.com/">books.toscrape.com</span>
+    <span class="chip" data-url="https://scrapeme.live/shop/">scrapeme.live/shop</span>
+    <span class="chip" data-url="https://webscraper.io/test-sites/e-commerce/static/computers/laptops">webscraper.io laptops</span>
+    <span class="chip" data-url="https://quotes.toscrape.com/">quotes.toscrape.com</span>
+  </div>
+</section>
+<div class="status" id="status"></div>
+
+<div class="layout">
+  <aside>
+    <h2>Your APIs</h2>
+    <div id="site-list"></div>
+  </aside>
+  <main id="detail">
+    <div class="panel welcome"><b>No API selected.</b><br>Generate one above, or pick one from the list.</div>
+  </main>
+</div>
+
+<script>
+"use strict";
+const $ = (sel) => document.querySelector(sel);
+const state = { sites: [], current: null };
+
+// Build DOM nodes; all text goes in as text, never as HTML (scraped content is untrusted).
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const isHttp = (s) => typeof s === "string" && /^https?:\/\//i.test(s);
+const KIND_LABEL = {
+  shopify: "Shopify API", woocommerce: "WooCommerce API", wordpress: "WordPress API", openapi: "Site's own API",
+  json: "Site's own API", nextjs: "Next.js page data", embedded: "Embedded JSON", html: "HTML scraping",
+  xhr: "Hidden API of the page", feed: "RSS/Atom feed", sitemap: "Sitemap",
+};
+const FAST = new Set(["shopify", "woocommerce", "wordpress", "openapi", "json", "xhr", "nextjs", "embedded"]);
+
+function formatsTable(formats) {
+  if (!formats || !formats.length) return null;
+  return h("table", { class: "formats" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Format found"), h("th", {}, "Per request"), h("th", {}, ""))),
+    h("tbody", {}, formats.map((f) => h("tr", { class: f.used ? "used" : "" },
+      h("td", {}, h("b", {}, KIND_LABEL[f.kind] || f.kind), f.used ? h("span", { class: "badge fast", style: "margin-left:8px" }, "used") : null,
+        h("div", { class: "muted", style: "font-size:12.5px" }, f.note)),
+      h("td", {}, f.items_per_request ?? "—"),
+      h("td", {}, FAST.has(f.kind) ? h("span", { class: "muted" }, "fast") : "")))));
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  const type = res.headers.get("content-type") || "";
+  const body = type.includes("json") ? await res.json() : await res.text();
+  if (!res.ok) {
+    let msg = body && body.detail !== undefined ? body.detail : body;
+    if (Array.isArray(msg)) msg = msg.map((d) => `${(d.loc || []).slice(-1)[0]}: ${d.msg}`).join("; ");
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  return body;
+}
+
+function setStatus(text, kind = "", busy = false) {
+  const el = $("#status");
+  el.className = "status " + kind;
+  el.replaceChildren(busy ? h("span", { class: "spinner" }) : "", text);
+}
+
+// ---------- sidebar ----------
+async function loadSites() {
+  state.sites = await api("/api/sites");
+  renderSiteList();
+}
+function renderSiteList() {
+  const list = $("#site-list");
+  if (!state.sites.length) return list.replaceChildren(h("div", { class: "empty" }, "Nothing yet."));
+  list.replaceChildren(...state.sites.map((s) =>
+    h("button", { class: "site-item" + (s.name === state.current ? " active" : ""), onclick: () => selectSite(s.name) },
+      h("div", { class: "n" }, s.name),
+      h("div", { class: "s" }, Object.keys(s.endpoints).map((e) => "/" + e).join("  ")))));
+}
+
+// ---------- generate ----------
+$("#gen-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const url = $("#url").value.trim();
+  if (!url) return;
+  const btn = $("#gen-btn");
+  btn.disabled = true;
+  setStatus(`Analyzing ${url}: reading the page, finding the data, checking one item page…`, "", true);
+  try {
+    const res = await api("/api/generate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, render_js: $("#render-js").checked, browser: $("#browser").value,
+                             name: $("#api-name").value.trim() || null }),
+    });
+    const eps = Object.keys(res.endpoints);
+    setStatus(`API "${res.name}" is ready (${KIND_LABEL[res.kind] || res.kind}), with ${eps.length} endpoint${eps.length > 1 ? "s" : ""}: ${eps.map((e) => "/" + e).join(", ")}`, "ok");
+    await loadSites();
+    await selectSite(res.name, res.preview);
+  } catch (e) {
+    setStatus(e.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
+  $("#url").value = c.dataset.url; $("#url").focus();
+}));
+
+// ---------- detail ----------
+async function selectSite(name, preview = null) {
+  state.current = name;
+  renderSiteList();
+  let site;
+  try { site = await api(`/api/sites/${encodeURIComponent(name)}`); }
+  catch (e) { return setStatus(e.message, "err"); }
+  const base = `/sites/${name}`;
+  const main = $("#detail");
+  main.replaceChildren(
+    h("div", { class: "panel" },
+      h("div", { class: "site-head" },
+        h("div", {},
+          h("h2", {}, site.name, " ", h("span", { class: "badge " + (FAST.has(site.kind) ? "fast" : "slow") }, KIND_LABEL[site.kind] || site.kind)),
+          h("div", { class: "meta" }, "From ", isHttp(site.source) ? h("a", { href: site.source, target: "_blank", rel: "noopener noreferrer" }, site.source) : site.base_url),
+          site.note ? h("div", { class: "note" }, site.note) : null),
+        h("div", { class: "actions" },
+          h("a", { class: "btn", href: `${base}/docs`, target: "_blank" }, "Open API docs"),
+          h("a", { class: "btn", href: `/api/sites/${name}/spec.yaml` }, "Download spec"),
+          h("button", { class: "btn danger", onclick: () => deleteSite(name) }, "Delete"))),
+      site.formats && site.formats.length > 1 ? h("details", { style: "margin-top:14px" },
+        h("summary", { class: "muted", style: "cursor:pointer;font-size:14px" }, `${site.formats.length} formats found on this site`),
+        formatsTable(site.formats)) : null),
+    ...Object.entries(site.endpoints).map(([ep, info]) => endpointCard(site, ep, info, preview && preview[ep])),
+    specEditor(site));
+}
+
+function endpointCard(site, ep, info, preview) {
+  const path = `/sites/${site.name}/${ep}`;
+  const inputs = {};
+  const controls = h("div", { class: "controls" });
+  for (const [p, spec] of Object.entries(info.params)) {
+    const input = h("input", {
+      type: spec.type === "int" ? "number" : "text", min: spec.type === "int" ? 1 : null,
+      class: spec.type === "url" ? "wide" : null,
+      value: spec.default ?? "", placeholder: spec.required ? "required" : "",
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+    input.addEventListener("input", updateUrl);
+    inputs[p] = input;
+    controls.append(h("label", {}, p + (spec.description ? ` (${spec.description})` : ""), input));
+  }
+  const sendBtn = h("button", { class: "btn primary", onclick: () => send() }, "Send request");
+  controls.append(sendBtn);
+
+  if (info.returns === "list") {
+    const pages = h("input", { type: "number", min: 1, max: 200, value: 10, style: "width:80px;min-width:0" });
+    const fmt = h("select", {}, h("option", { value: "json" }, "JSON"), h("option", { value: "csv" }, "CSV (Excel)"));
+    const canCrawl = site.crawl && site.crawl.list === ep;
+    const details = h("input", { type: "checkbox" });
+    const allBtn = h("button", { class: "btn", onclick: () => exportAll(site.name, ep, pages.value, fmt.value, details.checked, allBtn) }, "Fetch all data");
+    controls.append(h("div", { class: "divider" }),
+      h("label", {}, info.paginated ? "Max pages" : "Max pages (1 page)", pages), h("label", {}, "Format", fmt),
+      canCrawl ? h("label", { title: `Also fetches /${site.crawl.detail} for every item (one request per item)` },
+        "With details", h("span", { style: "display:flex;align-items:center;gap:5px;min-height:32px;color:var(--ink)" }, details, `/${site.crawl.detail}`)) : null,
+      allBtn);
+  }
+
+  const urlCode = h("code");
+  const copyBtn = h("button", { class: "btn small", onclick: () => copy(urlCode.textContent, copyBtn) }, "Copy");
+  const result = h("div");
+
+  function query() {
+    const q = new URLSearchParams();
+    for (const [p, input] of Object.entries(inputs)) if (input.value !== "") q.set(p, input.value);
+    const s = q.toString();
+    return s ? "?" + s : "";
+  }
+  function updateUrl() { urlCode.textContent = location.origin + path + query(); }
+  async function send() {
+    sendBtn.disabled = true;
+    result.replaceChildren(h("div", { class: "result-meta" }, h("span", { class: "spinner" }), "Fetching live from the website…"));
+    const t0 = performance.now();
+    try {
+      const res = await api(path + query());
+      renderResult(result, res.data, site, ep, `${res.count !== undefined ? res.count + " items · " : ""}${Math.round(performance.now() - t0)} ms`);
+    } catch (e) {
+      result.replaceChildren(h("div", { class: "status err", style: "text-align:left;padding:0" }, e.message));
+    } finally { sendBtn.disabled = false; }
+  }
+  updateUrl();
+
+  const card = h("div", { class: "panel", id: `ep-${ep}` },
+    h("div", { class: "ep-head" }, h("span", { class: "method" }, "GET"), h("span", { class: "path" }, path)),
+    h("div", { class: "desc" }, info.description),
+    h("div", { class: "fields" }, info.fields.length ? info.fields.map((f) => h("span", { class: "field" }, f))
+      : h("span", { class: "muted", style: "font-size:13px" }, "Returns the records exactly as the site's API sends them")),
+    controls,
+    h("div", { class: "urlbox" }, urlCode, copyBtn),
+    snippets(() => urlCode.textContent),
+    result);
+  card.send = send;
+  card.inputs = inputs;
+  if (preview && preview.length) renderResult(result, preview, site, ep, `Preview: first ${preview.length} items of page 1`);
+  return card;
+}
+
+function snippets(getUrl) {
+  const pre = h("pre");
+  const langs = {
+    curl: (u) => `curl "${u}"`,
+    Python: (u) => `import requests\n\ndata = requests.get("${u}").json()["data"]\nprint(data)`,
+    JavaScript: (u) => `const res = await fetch("${u}");\nconst { data } = await res.json();\nconsole.log(data);`,
+  };
+  const wrap = h("details", { style: "margin-top:10px" }, h("summary", { class: "muted", style: "cursor:pointer;font-size:13px" }, "Use this API from code"));
+  const tabs = h("div", { class: "tabs" });
+  let active = "curl";
+  const show = (lang) => {
+    active = lang;
+    pre.textContent = langs[lang](getUrl());
+    tabs.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.lang === lang));
+  };
+  for (const lang of Object.keys(langs)) tabs.append(h("button", { class: "tab", "data-lang": lang, onclick: () => show(lang) }, lang));
+  wrap.addEventListener("toggle", () => show(active));
+  wrap.append(tabs, pre);
+  return wrap;
+}
+
+function renderResult(container, data, site, ep, meta) {
+  const views = { Table: () => renderTable(data, site), JSON: () => h("pre", {}, JSON.stringify(data, null, 2)) };
+  const body = h("div");
+  const tabs = h("div", { class: "tabs" });
+  const show = (name) => {
+    body.replaceChildren(views[name]());
+    tabs.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.textContent === name));
+  };
+  for (const name of Object.keys(views)) tabs.append(h("button", { class: "tab", onclick: () => show(name) }, name));
+  container.replaceChildren(tabs, h("div", { class: "result-meta" }, meta), body);
+  show("Table");
+}
+
+// Which endpoint takes a url param (the "details" endpoint), to link list items to it.
+function detailEndpoint(site) {
+  return Object.entries(site.endpoints).find(([, i]) => i.returns === "object" && i.params.url)?.[0];
+}
+
+function cell(key, value, site) {
+  if (value == null || value === "") return h("span", { class: "muted" }, "—");
+  if (Array.isArray(value)) return value.map((v) => h("span", { class: "tag" }, typeof v === "object" ? JSON.stringify(v) : v));
+  if (typeof value === "object") {
+    if ("amount" in value) return `${value.currency ?? ""}${value.amount}`;
+    if (key === "structured") return h("span", { class: "muted" }, `${Object.keys(value).length} schema.org fields (see JSON)`);
+    return h("div", { class: "kv" }, Object.entries(value).slice(0, 12).map(([k, v]) =>
+      h("div", {}, h("b", {}, k + ": "), typeof v === "object" ? JSON.stringify(v) : String(v))));
+  }
+  if (isHttp(value) && (key === "image" || /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(value)))
+    return h("a", { href: value, target: "_blank", rel: "noopener noreferrer" }, h("img", { src: value, loading: "lazy", alt: "" }));
+  if (isHttp(value)) {
+    const det = detailEndpoint(site);
+    return h("div", {},
+      h("a", { href: value, target: "_blank", rel: "noopener noreferrer" }, "open page"),
+      det ? [" · ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openDetail(det, value); } }, `/${det}`)] : null);
+  }
+  return String(value);
+}
+
+function openDetail(ep, url) {
+  const card = document.getElementById(`ep-${ep}`);
+  if (!card) return;
+  card.inputs.url.value = url;
+  card.inputs.url.dispatchEvent(new Event("input"));
+  card.scrollIntoView({ behavior: "smooth", block: "start" });
+  card.send();
+}
+
+function renderTable(data, site) {
+  const rows = Array.isArray(data) ? data : null;
+  if (rows && !rows.length) return h("div", { class: "empty" }, "No items on this page.");
+  if (!rows) {
+    return h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {},
+      Object.entries(data).map(([k, v]) => h("tr", {}, h("th", { style: "position:static;width:140px" }, k), h("td", {}, cell(k, v, site)))))));
+  }
+  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  return h("div", { class: "table-wrap" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "#"), cols.map((c) => h("th", {}, c)))),
+    h("tbody", {}, rows.map((r, i) => h("tr", {}, h("td", { class: "muted" }, i + 1),
+      cols.map((c) => h("td", { class: typeof r[c] === "string" && r[c].length > 80 ? "long" : null }, cell(c, r[c], site))))))));
+}
+
+async function exportAll(name, ep, maxPages, format, details, btn) {
+  btn.disabled = true;
+  setStatus(`Fetching up to ${maxPages} pages of /${ep}${details ? " and every item's details" : ""}, several at a time…`, "", true);
+  try {
+    const res = await fetch(`/api/sites/${name}/export?endpoint=${encodeURIComponent(ep)}&max_pages=${maxPages}&format=${format}&details=${details}`);
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const blob = await res.blob();
+    const a = h("a", { href: URL.createObjectURL(blob), download: `${name}-${ep}${details ? "-full" : ""}.${format}` });
+    document.body.append(a); a.click(); a.remove();
+    setStatus(`Downloaded ${res.headers.get("X-Item-Count")} items from /${ep} as ${format.toUpperCase()} in ${res.headers.get("X-Seconds")} s.`, "ok");
+  } catch (e) {
+    setStatus(e.message, "err");
+  } finally { btn.disabled = false; }
+}
+
+function specEditor(site) {
+  const area = h("textarea", { class: "spec", spellcheck: "false" }, site.yaml);
+  const msg = h("span", { class: "muted", style: "font-size:13px" });
+  const save = h("button", { class: "btn primary", onclick: async () => {
+    save.disabled = true;
+    try {
+      await api(`/api/sites/${site.name}/spec`, { method: "PUT", headers: { "Content-Type": "text/plain" }, body: area.value });
+      msg.textContent = "Saved. Reloading…";
+      await loadSites();
+      await selectSite(site.name);
+      setStatus(`Saved changes to "${site.name}".`, "ok");
+    } catch (e) { msg.textContent = e.message; msg.style.color = "var(--err)"; }
+    finally { save.disabled = false; }
+  } }, "Save spec");
+  return h("details", { class: "panel" },
+    h("summary", { style: "cursor:pointer;font-weight:600" }, "Edit spec (fix a wrong or missing field)"),
+    h("p", { class: "muted", style: "font-size:14px" },
+      "Each field is a CSS selector inside one item. Add ", h("code", {}, "attr: href"), " to read an attribute, ",
+      h("code", {}, "type: price"), " to parse prices, ", h("code", {}, "many: true"), " for lists."),
+    area, h("div", { class: "row" }, save, msg));
+}
+
+async function deleteSite(name) {
+  if (!confirm(`Delete the API "${name}"? Its spec file is removed too.`)) return;
+  try {
+    await api(`/api/sites/${name}`, { method: "DELETE" });
+    state.current = null;
+    $("#detail").replaceChildren(h("div", { class: "panel welcome" }, h("b", {}, "Deleted."), h("br"), "Generate another API above."));
+    await loadSites();
+    setStatus(`Deleted "${name}".`, "ok");
+  } catch (e) { setStatus(e.message, "err"); }
+}
+
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; }
+  catch { btn.textContent = "Copy failed"; }
+  setTimeout(() => (btn.textContent = "Copy"), 1400);
+}
+
+loadSites().then(() => { if (state.sites.length) selectSite(state.sites[state.sites.length - 1].name); })
+  .catch((e) => setStatus(e.message, "err"));
+</script>
+</body>
+</html>

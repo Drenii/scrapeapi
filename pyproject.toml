@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scrapeapi"
+version = "0.2.0"
+description = "Turn websites that have no API into one: point it at a URL, get a Python client and a REST API."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "httpx[http2,brotli]>=0.27",
+    "lxml>=5.0",
+    "cssselect>=1.2",
+    "pyyaml>=6.0",
+    "pydantic>=2.5",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+render = ["playwright>=1.40"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+scrapeapi = "scrapeapi.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+scrapeapi = ["static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

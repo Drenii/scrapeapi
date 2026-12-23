@@ -1,0 +1,33 @@
+name: scrapethissite_com
+base_url: https://www.scrapethissite.com
+source: https://www.scrapethissite.com/pages/simple/
+kind: html
+note: 'No API or data inside the page found: reading the HTML layout with CSS selectors.'
+formats:
+- kind: html
+  note: The HTML layout, read with CSS selectors.
+  items_per_request: 250
+  used: true
+settings:
+  delay: 0.5
+  concurrency: 4
+  timeout: 20.0
+  retries: 3
+  respect_robots: true
+  render_js: false
+  user_agent: Mozilla/5.0 (compatible; scrapeapi/0.2; +https://pypi.org/project/scrapeapi/)
+  cache_ttl: 300
+endpoints:
+  items:
+    description: Items (250 per page), read from the HTML of https://www.scrapethissite.com/pages/simple/
+    url: https://www.scrapethissite.com/pages/simple/
+    items: div.col-md-4.country
+    fields:
+      title:
+        selector: h3.country-name
+      country_capital:
+        selector: div.country-info > span.country-capital
+      country_population:
+        selector: div.country-info > span.country-population
+      country_area:
+        selector: div.country-info > span.country-area

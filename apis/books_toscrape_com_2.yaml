@@ -1,0 +1,79 @@
+name: books_toscrape_com_2
+base_url: https://books.toscrape.com
+source: https://books.toscrape.com
+kind: html
+note: 'No API or data inside the page found: reading the HTML layout with CSS selectors.'
+formats:
+- kind: html
+  note: The HTML layout, read with CSS selectors.
+  items_per_request: 20
+  used: true
+crawl:
+  list: products
+  detail: product
+  param: url
+  field: url
+settings:
+  delay: 0.5
+  concurrency: 4
+  timeout: 20.0
+  retries: 3
+  respect_robots: true
+  render_js: false
+  user_agent: Mozilla/5.0 (compatible; scrapeapi/0.2; +https://pypi.org/project/scrapeapi/)
+  cache_ttl: 300
+endpoints:
+  products:
+    description: Products (20 per page), read from the HTML of https://books.toscrape.com
+    url: https://books.toscrape.com/catalogue/page-{page}.html
+    params:
+      page:
+        type: int
+        default: 1
+        description: Page number, starting at 1
+    items: li.col-lg-3.col-md-3.col-sm-4.col-xs-6
+    fields:
+      title:
+        selector: article.product_pod > h3 > a
+        attr: title
+      price:
+        selector: article.product_pod > div.product_price > p.price_color
+        type: price
+      url:
+        selector: article.product_pod > div.image_container > a
+        attr: href
+        type: url
+      image:
+        selector: article.product_pod > div.image_container > a > img.thumbnail
+        attr: src
+        type: image
+      rating:
+        selector: article.product_pod > p.star-rating
+        attr: class
+        type: rating
+  product:
+    description: One product with all its details, by the 'url' value from /products
+    url: '{url}'
+    params:
+      url:
+        type: url
+        required: true
+        description: Link to the product page
+    fields:
+      title:
+        selector: h1
+      price:
+        selector: p.price_color
+        type: price
+      image:
+        selector: img
+        attr: src
+        type: image
+      description:
+        selector: meta[name="description"]
+        attr: content
+      availability:
+        selector: p.instock.availability
+      specs:
+        selector: table.table.table-striped
+        type: table
