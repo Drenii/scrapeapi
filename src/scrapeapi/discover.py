@@ -24,11 +24,13 @@ from .extract import (
     feed_to_json,
     get_path,
     jsonl_to_json,
+    parse,
     parse_sitemap,
     select,
+    text_of,
     xml_to_json,
 )
-from .fetch import Fetcher, Page
+from .fetch import Fetcher, Page, outside_event_loop
 from .spec import EndpointSpec, FieldSpec, ParamSpec
 
 
@@ -798,7 +800,22 @@ def browser_available() -> bool:
         return False
 
 
+def needs_javascript(page: Page) -> bool:
+    """The page is a shell: scripts, but hardly any text until they have run."""
+    if "<script" not in page.html.lower():
+        return False
+    try:
+        body = parse(page.html, page.url).root.find("body")
+    except Exception:
+        return False
+    return body is None or len(text_of(body)) < 400
+
+
 def capture_requests(url: str, user_agent: str, timeout: float = 30.0, scrolls: int = 3) -> list[dict]:
+    return outside_event_loop(lambda: _capture_requests(url, user_agent, timeout, scrolls))
+
+
+def _capture_requests(url: str, user_agent: str, timeout: float, scrolls: int) -> list[dict]:
     """Open the page in a headless browser and record the JSON its scripts load."""
     from playwright.sync_api import sync_playwright
 

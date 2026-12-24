@@ -1,0 +1,26 @@
+# Runs the Colab notebook on Linux, as visitors do: with and without the browser.
+name: demo
+on:
+  push:
+    branches: [main]
+    paths: ["examples/**", ".github/workflows/demo.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  notebook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {url: "https://books.toscrape.com/", javascript: "False"}
+          - {url: "https://quotes.toscrape.com/scroll", javascript: "True"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install nbclient ipykernel pandas
+      - run: python examples/run_demo.py "${{ matrix.url }}" "${{ matrix.javascript }}"

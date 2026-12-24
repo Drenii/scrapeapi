@@ -136,6 +136,55 @@ def test_want_says_what_it_could_not_find():
         generate(f"{BASE}/shop", fetcher=FakeFetcher(), browser="never", want={"title": "Something else"})
 
 
+# -- pages built by JavaScript ------------------------------------------------------
+SHELL = "<html><body><main><p>Loading...</p></main><script src='/app.js'></script></body></html>"
+
+
+@pytest.mark.parametrize("make", [generate, learn])
+@pytest.mark.parametrize("installed,browser,text", [(False, "auto", "Install the browser support"),
+                                                    (True, "never", "switched off"), (True, "auto", "was tried")])
+def test_empty_javascript_page_says_what_to_do(monkeypatch, make, installed, browser, text):
+    from scrapeapi import discover
+    monkeypatch.setattr(discover, "browser_available", lambda: installed)
+    monkeypatch.setattr(discover, "capture_requests", lambda *a, **k: [])
+    with pytest.raises(GenerationError, match=text):
+        make("https://js.example/", fetcher=Files({"https://js.example/": SHELL}), browser=browser)
+
+
+def test_browser_that_does_not_start_is_reported(monkeypatch):
+    from scrapeapi import discover
+
+    def broken(*a, **k):
+        raise RuntimeError("Executable doesn't exist, run: playwright install")
+    monkeypatch.setattr(discover, "browser_available", lambda: True)
+    monkeypatch.setattr(discover, "capture_requests", broken)
+    for make in (generate, learn):
+        with pytest.raises(GenerationError, match="playwright install"):
+            make("https://js.example/", fetcher=Files({"https://js.example/": SHELL}))
+
+
+def test_plain_page_without_data_is_not_blamed_on_javascript():
+    with pytest.raises(GenerationError) as e:
+        generate("https://t.example/", fetcher=Files({"https://t.example/": "<html><body><p>Hi</p></body></html>"}))
+    assert "JavaScript" not in str(e.value)
+
+
+def test_browser_work_leaves_a_running_event_loop():
+    """Notebooks run an event loop, in which Playwright's simple interface refuses to start."""
+    import asyncio
+
+    from scrapeapi.fetch import outside_event_loop
+
+    def work():
+        with pytest.raises(RuntimeError):
+            asyncio.get_running_loop()
+        return "done"
+
+    async def notebook():
+        return outside_event_loop(work)
+    assert outside_event_loop(work) == asyncio.run(notebook()) == "done"
+
+
 # -- a whole site ----------------------------------------------------------------
 def shop_site():
     """A shop with categories, product pages, brand pages, a menu with an action link and a sidebar on every page."""

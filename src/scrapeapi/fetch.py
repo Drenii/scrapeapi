@@ -72,6 +72,27 @@ class Page:
         return json.loads(self.html)
 
 
+def outside_event_loop(work):
+    """Run `work()` where Playwright's simple interface is allowed: notebooks (Jupyter, Colab) already
+    run an event loop in the main thread, so there it goes to a thread of its own."""
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return work()
+    from concurrent.futures import ThreadPoolExecutor
+    policy = None
+    if sys.platform == "win32":  # Jupyter picks a kind of loop that cannot start programs such as a browser
+        policy = asyncio.get_event_loop_policy()
+        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            return pool.submit(work).result()
+    finally:
+        if policy is not None:
+            asyncio.set_event_loop_policy(policy)
+
+
 def _verify():
     """Certificates to trust: the system's own on Windows and macOS, so that HTTPS also works behind
     antivirus programs and company proxies that add a certificate there. Elsewhere httpx's default."""
@@ -267,6 +288,9 @@ class Fetcher:
                     status=r.status_code, elapsed=elapsed, size=len(r.content), raw=r.content)
 
     def _render(self, url: str) -> Page:
+        return outside_event_loop(lambda: self._render_page(url))
+
+    def _render_page(self, url: str) -> Page:
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as e:  # pragma: no cover

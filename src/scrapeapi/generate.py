@@ -32,6 +32,10 @@ class GenerationError(Exception):
     """No usable data structure was found on the page."""
 
 
+class BrowserFailed(GenerationError):
+    """The page needs a browser, which could not be started or could not open it."""
+
+
 def _escape(url: str) -> str:
     return url.replace("{", "{{").replace("}", "}}")
 
@@ -117,6 +121,18 @@ def _crawl_for(endpoints: dict[str, EndpointSpec], sitemap_ep: str | None, item_
             return CrawlSpec(detail=dname, param=param, field="url", sitemap=sitemap_ep,
                              url_pattern=discover.url_pattern(item_urls))
     return None
+
+
+def no_data_hint(page: Page, browser: str) -> str:
+    """What to do about a page without data."""
+    if not discover.needs_javascript(page):
+        return "Try the address of a page that shows a list, a table or an article."
+    why = "The page is almost empty until its JavaScript has run, so a browser is needed to find the data."
+    if not discover.browser_available():
+        return f"{why} Install the browser support (pip install playwright, then playwright install chromium) and try again."
+    if browser == "never":
+        return f"{why} The browser is switched off: allow it and try again."
+    return f"{why} A browser was tried and found no data either. The site may need a login, or block programs."
 
 
 def _by_example(found: dict, page: Page, doc, examples: dict[str, str], names: list[str], fetcher: Fetcher, settings: Settings):
@@ -235,6 +251,7 @@ def generate(
                         break
 
     doc = listing = None
+    browser_error = ""
     if not page.is_json and not from_file:
         doc = parse(page.html, page.url)
         listing = find_listing(doc)
@@ -269,8 +286,8 @@ def generate(
                 try:
                     captured = discover.capture_requests(page.url, settings.user_agent, settings.timeout)
                     add(discover.from_captured(captured, page.url, fetcher))
-                except Exception:
-                    pass
+                except Exception as e:  # the page itself may still have data
+                    browser_error = str(e).strip() or type(e).__name__
             # extras: feed and sitemap
             add(discover.feed(page, fetcher))
             add(discover.sitemap(page, fetcher))
@@ -294,9 +311,10 @@ def generate(
         if "feed" in found or "sitemap" in found:
             chosen = found.get("feed") or found["sitemap"]
         else:
-            hint = "" if discover.browser_available() else " If the page is built with JavaScript, install the " \
-                "browser support (pip install playwright; playwright install chromium) and try again."
-            raise GenerationError(f"Could not find any data on {page.url}.{hint}")
+            if browser_error:
+                raise BrowserFailed(f"Could not find any data on {page.url}, and the browser did not work: "
+                                    f"{browser_error[:300]}")
+            raise GenerationError(f"Could not find any data on {page.url}. {no_data_hint(page, browser)}".strip())
 
     endpoints = dict(chosen.endpoints)
     base_url = chosen.base_url or base_url

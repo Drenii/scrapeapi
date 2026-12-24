@@ -37,7 +37,7 @@ from .detect import (
 )
 from .extract import Document, extract_field, is_element, own_text, parse, select, text_of
 from .fetch import BlockedByRobots, BlockedBySite, Fetcher, Page, RateLimited
-from .generate import GenerationError, _add_pagination, _crawl_for, _escape, _site_name, generate
+from .generate import BrowserFailed, GenerationError, _add_pagination, _crawl_for, _escape, _site_name, generate, no_data_hint
 from .spec import EndpointSpec, FieldSpec, FormatInfo, ParamSpec, Settings, SiteSpec
 
 WHOLE_SITE = ("openapi", "shopify", "woocommerce", "wordpress")  # their APIs already cover the site
@@ -349,6 +349,8 @@ def learn(
     page = fetcher.get(url)
     try:
         spec = generate(url, name=name, settings=settings, fetcher=fetcher, browser=browser)
+    except BrowserFailed:
+        raise
     except GenerationError:
         spec = None  # e.g. a start page with only links; the pages behind it may hold the data
     if spec and spec.kind in WHOLE_SITE:
@@ -484,8 +486,9 @@ def learn(
                 _add_pagination(endpoints[n], Page(url=d.url, html=""), d)
                 findings.append((s.label, 1, f"/{n}: a list, {listing.count} items"))
     if not endpoints:
-        raise GenerationError(f"Read {len(study.pages)} pages of {study.host}, but found no data that repeats. "
-                              "If the site is built with JavaScript, try --render-js.")
+        n = len(study.pages)
+        raise GenerationError(f"Read {n} page{'s' if n > 1 else ''} of {study.host}, but found no data that repeats. "
+                              + no_data_hint(page, browser))
     note = f"Learned from {len(study.pages)} pages of the site."
     if study.stopped:
         note += f" Stopped early: {study.stopped}"

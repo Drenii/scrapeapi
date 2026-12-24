@@ -55,7 +55,7 @@ playwright install chromium
 
 ### Without installing anything
 
-[Open the demo in Google Colab](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb), enter a website, and run the steps. It needs a Google account. Sites that load their data with JavaScript need the installed version.
+[Open the demo in Google Colab](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb), enter a website, and run the steps. It needs a Google account. For a site that loads its data with JavaScript, tick **uses_javascript** in step 2.
 
 ### In the browser
 
