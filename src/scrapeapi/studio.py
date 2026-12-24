@@ -27,6 +27,7 @@ from starlette.routing import Mount
 from .client import Site
 from .fetch import BlockedByRobots, BlockedBySite, Fetcher, RateLimited
 from .generate import GenerationError, _site_name, generate
+from .guard import LocalOnly
 from .learn import learn
 from .server import create_app
 from .spec import Settings, SiteSpec
@@ -88,13 +89,15 @@ def summary(spec: SiteSpec) -> dict:
 
 class Studio:
     def __init__(self, directory: str | Path = "apis",
-                 fetcher_factory: Callable[[Settings], Fetcher] | None = None):
+                 fetcher_factory: Callable[[Settings], Fetcher] | None = None,
+                 host: str = "127.0.0.1"):
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.fetcher_factory = fetcher_factory or Fetcher
         self.sites: dict[str, Site] = {}
         self.lock = threading.Lock()
         self.app = FastAPI(title="scrapeapi studio", docs_url="/api/docs", openapi_url="/api/openapi.json")
+        self.app.add_middleware(LocalOnly, host=host)
         self._add_routes()
         for path in sorted(self.dir.glob("*.yaml")):
             try:

@@ -1,0 +1,37 @@
+# Builds the codespace that visitors get, and checks that the studio works in it.
+name: codespace
+on:
+  push:
+    branches: [main]
+    paths: [".devcontainer/**", ".github/workflows/codespace.yml", "pyproject.toml", "src/scrapeapi/guard.py"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it
+        run: npx --yes @devcontainers/cli@0.93.0 up --workspace-folder . --skip-post-attach
+      - name: Start the studio and use it
+        run: |
+          cat > check.sh <<'EOF'
+          set -eu
+          export CODESPACE_NAME=test-space GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev
+          scrapeapi studio --no-browser &
+          trap "kill $!" EXIT
+          curl -sS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8000/
+          status() { curl -sS -o /tmp/out -w '%{http_code}' "$@"; }
+          own=test-space-8000.app.github.dev
+          test "$(status -H "Host: $own" http://127.0.0.1:8000/)" = 200
+          test "$(status -H 'Host: other-8000.app.github.dev' http://127.0.0.1:8000/)" = 403
+          test "$(status -H 'Host: evil.example' http://127.0.0.1:8000/api/sites)" = 403
+          for body in '{"url":"https://books.toscrape.com/"}' '{"url":"https://quotes.toscrape.com/scroll","render_js":true}'; do
+            code=$(status -H "Origin: https://$own" -H 'Content-Type: application/json' -d "$body" http://127.0.0.1:8000/api/generate)
+            head -c 300 /tmp/out; echo
+            test "$code" = 200
+          done
+          EOF
+          npx --yes @devcontainers/cli@0.93.0 exec --workspace-folder . bash check.sh

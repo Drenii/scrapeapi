@@ -7,7 +7,7 @@ from test_scrapeapi import BASE, FakeFetcher
 
 def make_client(tmp_path):
     studio = Studio(tmp_path, fetcher_factory=lambda settings: FakeFetcher())
-    return studio, TestClient(studio.app)
+    return studio, TestClient(studio.app, base_url="http://localhost")
 
 
 def test_page_is_served(tmp_path):
@@ -45,7 +45,7 @@ def test_generate_try_export_edit_delete(tmp_path):
                  headers={"Content-Type": "text/plain"}).status_code == 400
 
     # specs survive a restart
-    again = TestClient(Studio(tmp_path, fetcher_factory=lambda s: FakeFetcher()).app)
+    again = TestClient(Studio(tmp_path, fetcher_factory=lambda s: FakeFetcher()).app, base_url="http://localhost")
     assert [s["name"] for s in again.get("/api/sites").json()] == [name]
 
     assert c.delete(f"/api/sites/{name}").status_code == 200

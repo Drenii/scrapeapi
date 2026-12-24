@@ -300,9 +300,12 @@ def _cmd_studio(args) -> int:
 
     from .studio import create_studio
 
-    app = create_studio(args.dir)
+    app = create_studio(args.dir, host=args.host)
     url = f"http://{args.host}:{args.port}"
     print(f"scrapeapi studio running at {url}  (APIs saved in ./{args.dir}, Ctrl+C to stop)", file=sys.stderr)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print("warning: other computers can reach this studio. It has no login, and anyone who opens it can "
+              "change your APIs and fetch addresses from your network.", file=sys.stderr)
     if not args.no_browser:
         import threading
         threading.Timer(1.2, webbrowser.open, [url]).start()

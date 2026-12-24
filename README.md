@@ -5,6 +5,7 @@
 [![tests](https://github.com/Drenii/scrapeapi/actions/workflows/tests.yml/badge.svg)](https://github.com/Drenii/scrapeapi/actions/workflows/tests.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb)
+[![Open in GitHub Codespaces](https://img.shields.io/badge/Codespaces-open%20the%20studio-24292f?logo=github)](https://codespaces.new/Drenii/scrapeapi?quickstart=1)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ```
@@ -55,7 +56,11 @@ playwright install chromium
 
 ### Without installing anything
 
-[Open the demo in Google Colab](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb), enter a website, and run the steps. It needs a Google account. For a site that loads its data with JavaScript, tick **uses_javascript** in step 2.
+**The studio, in GitHub Codespaces.** [Open a codespace](https://codespaces.new/Drenii/scrapeapi?quickstart=1) and wait a few minutes while it sets itself up. The studio then opens in a tab next to the code. For a full browser window, open the **Ports** tab and click the globe next to port 8000.
+
+It needs a GitHub account and counts towards your own Codespaces allowance, so [stop or delete the codespace](https://github.com/codespaces) when you are done. The studio is private to you: leave the port's visibility on **Private**.
+
+**A short demo, in Google Colab.** [Open the demo in Google Colab](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb), enter a website, and run the steps. It needs a Google account. For a site that loads its data with JavaScript, tick **uses_javascript** in step 2.
 
 ### In the browser
 
@@ -278,7 +283,7 @@ scrapeapi is built to be a polite visitor. By default it:
 
 You are responsible for how you use it. Read a site's terms before you collect its data, and take care with personal data and copyrighted text.
 
-The studio fetches any address it is given. Keep it on your own computer, and don't expose it to the internet.
+The studio fetches any address it is given. It has no login, so keep it on your own computer or in a private codespace, and don't expose it to the internet. It refuses requests that other websites try to send to it.
 
 ## Development
 

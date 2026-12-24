@@ -281,7 +281,7 @@ def test_studio_options(tmp_path):
     from fastapi.testclient import TestClient
 
     from scrapeapi.studio import Studio
-    c = TestClient(Studio(tmp_path, fetcher_factory=lambda s: shop_site()).app)
+    c = TestClient(Studio(tmp_path, fetcher_factory=lambda s: shop_site()).app, base_url="http://localhost")
     r = c.post("/api/generate", json={"url": f"{BASE}/", "whole_site": True, "browser": "never"}).json()
     assert "products_by_category" in r["endpoints"]
     r = c.post("/api/generate", json={"url": f"{BASE}/", "want": {"thing": "Grey Hoodie"}, "browser": "never"}).json()
