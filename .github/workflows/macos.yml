@@ -1,0 +1,21 @@
+# Separate from tests.yml: GitHub often has no free macOS machine and then cancels the job,
+# which would mark the other tests as failed too. Runs weekly, or by hand from the Actions tab.
+name: macos
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ".[dev]"
+      - run: pytest
+      - run: scrapeapi --version

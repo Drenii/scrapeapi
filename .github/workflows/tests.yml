@@ -17,9 +17,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.13"]
-        include:  # one version: GitHub often has too few macOS machines, and cancels jobs that wait too long
-          - os: macos-latest
-            python: "3.13"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
