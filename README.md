@@ -9,6 +9,22 @@ product listing, and it works out what data is on the page and gives you:
 
 No AI key and no hand-written selectors are needed.
 
+## Install
+
+You need Python 3.10 or newer. It works on Windows, macOS and Linux.
+
+```
+pip install "scrapeapi @ git+https://github.com/Drenii/scrapeapi"
+scrapeapi --version
+```
+
+For websites that build their pages with JavaScript, add the browser support:
+
+```
+pip install "scrapeapi[render] @ git+https://github.com/Drenii/scrapeapi"
+playwright install chromium
+```
+
 ## Studio (web page)
 
 ```powershell
@@ -29,8 +45,6 @@ fetches any URL you give it, so keep it on your own computer (the default
 ## Quick start
 
 ```powershell
-pip install -e .
-
 scrapeapi generate https://books.toscrape.com/ -o books.yaml
 scrapeapi run books.yaml products page=2
 scrapeapi serve books.yaml          # open http://127.0.0.1:8000/docs
@@ -124,6 +138,42 @@ HTML scraping                  5         1       163      8.1      0.6
 - Sites behind bot protection (Cloudflare, DataDome, Akamai, PerimeterX) are reported as
   blocked. scrapeapi does not try to get around them.
 
+## Check that it still works
+
+Websites change, and a selector that stops matching gives empty values, not an error.
+`check` calls every endpoint once and says what broke:
+
+```powershell
+scrapeapi check books.yaml       # one API
+scrapeapi check apis             # every API in a folder
+```
+```
+books.yaml: BROKEN
+  broken    /products  20 items
+               price was filled on 100% of items, now 0%
+  ok        /product  3 page(s) read
+```
+
+It compares with a **baseline** that `generate` stores in the spec file: how many items there
+were, and how often each field was filled. For a spec without one (made in the studio or by an older version),
+or after you change a spec, store what the site returns now as the new normal:
+
+```powershell
+scrapeapi check books.yaml --save-baseline
+```
+
+The exit code makes it easy to run on a schedule: `0` works (there may be warnings), `1` something is broken,
+`2` could not check, for example because the site is down. `--json` prints the result for other programs.
+
+```python
+from scrapeapi import check
+
+report = check("books.yaml")
+if not report.ok:
+    for e in report.endpoints:
+        print(e.name, e.status, e.problems, e.note)
+```
+
 ## How HTML detection works
 
 1. **Repeated blocks.** It finds groups of sibling elements that share a tag, classes and
@@ -163,10 +213,10 @@ Field types: `text`, `url`, `image`, `price`, `number`, `rating`, `table`.
 
 ## Pages built with JavaScript
 
-If `generate` finds nothing, the page probably loads its content with JavaScript:
+If `generate` finds nothing, the page probably loads its content with JavaScript. With the
+browser support [installed](#install):
 
 ```powershell
-pip install -e ".[render]"; playwright install chromium
 scrapeapi generate https://example-store.com/shop --render-js
 ```
 
@@ -179,7 +229,13 @@ terms of service before scraping it, and don't use this to get around logins or 
 
 ## Development
 
-```powershell
+```
+git clone https://github.com/Drenii/scrapeapi
+cd scrapeapi
 pip install -e ".[dev]"
 pytest
 ```
+
+## License
+
+[MIT](LICENSE)

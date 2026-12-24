@@ -1,13 +1,18 @@
-"""Command line: scrapeapi generate | run | crawl | bench | serve | studio."""
+"""Command line: scrapeapi generate | run | check | crawl | bench | serve | studio."""
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import sys
 import time
+from pathlib import Path
 
 import httpx
+import yaml
 
+from ._version import __version__
+from .check import accept, check, write_baseline
 from .client import Site
 from .fetch import BlockedByRobots, BlockedBySite, Fetcher, RateLimited
 from .generate import GenerationError, generate
@@ -37,6 +42,10 @@ def _cmd_generate(args) -> int:
     if spec is None:
         return 1
     out = args.output or f"{spec.name}.yaml"
+    try:
+        spec.baseline = accept(spec, check(spec, fetcher=fetcher))  # lets 'scrapeapi check' notice changes later
+    except ValueError as e:
+        print(f"note: {e}", file=sys.stderr)
     spec.save(out)
 
     site = Site(spec, fetcher=fetcher)  # pages are cached, so this preview costs few extra requests
@@ -65,6 +74,9 @@ def _cmd_generate(args) -> int:
 
 def _cmd_run(args) -> int:
     site = Site.load(args.spec)
+    if args.endpoint not in site.endpoints:
+        print(f"error: no endpoint {args.endpoint!r}; available: {', '.join(site.endpoints)}", file=sys.stderr)
+        return 2
     params = {}
     for kv in args.params:
         if "=" not in kv:
@@ -78,6 +90,62 @@ def _cmd_run(args) -> int:
         data = site.call(args.endpoint, **params)
     print(json.dumps(data, indent=2, ensure_ascii=False))
     return 0
+
+
+def _spec_files(given: list[str]) -> list[str]:
+    """Files, folders and patterns (Windows shells pass '*.yaml' on as it is)."""
+    out: list[str] = []
+    for g in given:
+        if Path(g).is_dir():
+            found = sorted(str(p) for p in Path(g).glob("*.yaml"))
+        elif Path(g).exists():
+            found = [g]
+        else:
+            found = sorted(glob.glob(g))
+        if not found:
+            raise FileNotFoundError(f"no spec file found at {g}")
+        out += found
+    return list(dict.fromkeys(out))
+
+
+def _cmd_check(args) -> int:
+    """Exit code: 0 = works (maybe with warnings), 1 = something is broken, 2 = could not check."""
+    results, statuses = [], set()
+    for path in _spec_files(args.specs):
+        note = ""
+        try:
+            spec = SiteSpec.load(path)
+            report = check(spec)
+        except (ValueError, OSError, yaml.YAMLError) as e:
+            statuses.add("unchecked")
+            results.append({"file": path, "status": "unchecked", "error": str(e)})
+            if not args.json:
+                print(f"{path}: NOT A VALID SPEC\n  {e}\n")
+            continue
+        status = report.status
+        if args.save_baseline:
+            try:
+                write_baseline(path, accept(spec, report))
+                note, status = "baseline saved", "ok"
+            except ValueError as e:
+                note = str(e)
+        elif not report.has_baseline:
+            note = "no baseline to compare with yet. If this looks right, run it again with --save-baseline"
+        statuses.add(status)
+        results.append({"file": path, **report.to_dict(), "status": status, "message": note})
+        if args.json:
+            continue
+        print(f"{path}: {status.upper()}")
+        for e in report.endpoints:
+            unit = "items" if spec.endpoints[e.name].items else "page(s) read"
+            count = f"  {e.items} {unit}" if e.items is not None else ""
+            print(f"  {e.status:<10}/{e.name}{count}")
+            for line in [*e.problems, *e.warnings, *([e.note] if e.note else [])]:
+                print(f"               {line}")
+        print(f"  {note}\n" if note else "")
+    if args.json:
+        print(json.dumps(results, indent=2, ensure_ascii=False))
+    return 1 if "broken" in statuses else 2 if "unchecked" in statuses else 0
 
 
 def _cmd_crawl(args) -> int:
@@ -167,6 +235,7 @@ def _cmd_studio(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="scrapeapi", description="Turn a website without an API into one.")
+    p.add_argument("--version", action="version", version=f"scrapeapi {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     g = sub.add_parser("generate", help="analyze a URL and write an API spec (YAML)")
@@ -181,6 +250,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="look for the hidden API of JavaScript pages in a headless browser "
                         "(auto: only when the page itself has no data)")
     g.set_defaults(func=_cmd_generate)
+
+    k = sub.add_parser("check", help="test whether saved APIs still work, and say what broke",
+                       description="Call every endpoint once and compare with the baseline saved in the spec. "
+                                   "Exit code: 0 works, 1 something is broken, 2 could not check.")
+    k.add_argument("specs", nargs="+", metavar="spec", help="spec files, or folders of them")
+    k.add_argument("--save-baseline", action="store_true",
+                   help="accept what the site returns now as normal, and store it in the spec file")
+    k.add_argument("--json", action="store_true", help="print the result as JSON")
+    k.set_defaults(func=_cmd_check)
 
     c = sub.add_parser("crawl", help="fetch everything: every item with its details, as JSON Lines")
     c.add_argument("spec")
@@ -218,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
     st.set_defaults(func=_cmd_studio)
 
     args = p.parse_args(argv)
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # redirected output on Windows cannot hold every character otherwise
     try:
         return args.func(args)
     except FRIENDLY as e:
@@ -226,6 +306,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {e.request.url} answered {e.response.status_code}", file=sys.stderr)
     except httpx.HTTPError as e:
         print(f"error: could not reach the site: {e}", file=sys.stderr)
+    except (ValueError, OSError, RuntimeError, yaml.YAMLError) as e:  # bad file, spec or parameter
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("stopped", file=sys.stderr)
+        return 130
     return 1
 
 

@@ -21,7 +21,9 @@ from typing import Literal, Optional, Union
 import yaml
 from pydantic import BaseModel, Field, model_validator
 
-DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; scrapeapi/0.2; +https://pypi.org/project/scrapeapi/)"
+from ._version import __version__
+
+DEFAULT_USER_AGENT = f"Mozilla/5.0 (compatible; scrapeapi/{__version__}; +https://github.com/Drenii/scrapeapi)"
 
 FieldType = Literal["text", "url", "image", "price", "number", "rating", "table", "html", "raw"]
 SourceType = Literal["html", "json", "embedded", "feed", "sitemap"]
@@ -135,6 +137,28 @@ class Settings(BaseModel):
     """Seconds to reuse a fetched page. 0 disables the cache."""
 
 
+class FieldBaseline(BaseModel):
+    filled: float
+    """Share of items that had a value, 0 to 1."""
+    kind: Optional[str] = None
+    varies: bool = False
+    """Whether items had different values."""
+
+
+class EndpointBaseline(BaseModel):
+    items: int
+    params: dict[str, Union[int, str]] = Field(default_factory=dict)
+    """Parameters that worked, reused when no list endpoint can supply fresh ones."""
+    fields: dict[str, FieldBaseline] = Field(default_factory=dict)
+
+
+class Baseline(BaseModel):
+    """What the endpoints returned when they were known to work. `scrapeapi check` compares with it."""
+
+    date: str
+    endpoints: dict[str, EndpointBaseline] = Field(default_factory=dict)
+
+
 class SiteSpec(BaseModel):
     name: str
     base_url: str
@@ -150,6 +174,7 @@ class SiteSpec(BaseModel):
     crawl: Optional[CrawlSpec] = None
     settings: Settings = Field(default_factory=Settings)
     endpoints: dict[str, EndpointSpec]
+    baseline: Optional[Baseline] = None
 
     @classmethod
     def load(cls, path: Union[str, Path]) -> "SiteSpec":

@@ -8,6 +8,7 @@ same host, and backing off when a site answers 429/503 with Retry-After.
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -71,6 +72,20 @@ class Page:
         return json.loads(self.html)
 
 
+def _verify():
+    """Certificates to trust: the system's own on Windows and macOS, so that HTTPS also works behind
+    antivirus programs and company proxies that add a certificate there. Elsewhere httpx's default."""
+    if sys.platform not in ("win32", "darwin"):
+        return True
+    try:
+        import ssl
+
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        return True
+
+
 def _has_http2() -> bool:
     try:
         import h2  # noqa: F401
@@ -115,6 +130,7 @@ class Fetcher:
             timeout=self.settings.timeout,
             follow_redirects=True,
             http2=_has_http2(),
+            verify=_verify(),
             limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
         )
         self._robots: dict[str, RobotFileParser | None] = {}
