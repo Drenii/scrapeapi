@@ -4,6 +4,7 @@
 
 [![tests](https://github.com/Drenii/scrapeapi/actions/workflows/tests.yml/badge.svg)](https://github.com/Drenii/scrapeapi/actions/workflows/tests.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ```
@@ -51,6 +52,10 @@ playwright install chromium
 ```
 
 ## Quick start
+
+### Without installing anything
+
+[Open the demo in Google Colab](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb), enter a website, and run the steps. It needs a Google account. Sites that load their data with JavaScript need the installed version.
 
 ### In the browser
 
