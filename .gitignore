@@ -4,3 +4,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+
+# APIs you generate show which sites you use: keep them on your own computer
+/apis/
+*.yaml.bak*
