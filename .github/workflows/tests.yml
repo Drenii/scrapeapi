@@ -5,14 +5,21 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:  # a newer push replaces a run that is still waiting
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.13"]
+        include:  # one version: GitHub often has too few macOS machines, and cancels jobs that wait too long
+          - os: macos-latest
+            python: "3.13"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
