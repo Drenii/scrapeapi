@@ -127,7 +127,12 @@
         <option value="auto">when needed</option><option value="always">always</option><option value="never">never</option>
       </select></label>
     <label title="Slowest: renders every page in a browser. Only for sites where nothing else works"><input type="checkbox" id="render-js"> Render every page in a browser</label>
+    <label title="Reads up to 25 pages, works out which kinds of pages the site has, and makes an endpoint for each"><input type="checkbox" id="whole-site"> Study the whole site</label>
     <label>Name <input type="text" id="api-name" placeholder="optional"></label>
+  </div>
+  <div class="options">
+    <label style="flex:1" title="Copy example values from the page. Separate fields with a semicolon. A name alone picks a detected field">Only this content
+      <input type="text" id="want" style="width:min(520px,100%)" placeholder="optional, e.g.  title=A Light in the Attic; price=51.77; rating"></label>
   </div>
   <div class="examples">Try:
     <span class="chip" data-url="https://books.toscrape.com/">books.toscrape.com</span>
@@ -173,6 +178,7 @@ const KIND_LABEL = {
   shopify: "Shopify API", woocommerce: "WooCommerce API", wordpress: "WordPress API", openapi: "Site's own API",
   json: "Site's own API", nextjs: "Next.js page data", embedded: "Embedded JSON", html: "HTML scraping",
   xhr: "Hidden API of the page", feed: "RSS/Atom feed", sitemap: "Sitemap",
+  csv: "CSV file", jsonl: "JSON Lines file", xml: "XML file",
 };
 const FAST = new Set(["shopify", "woocommerce", "wordpress", "openapi", "json", "xhr", "nextjs", "embedded"]);
 
@@ -226,12 +232,26 @@ $("#gen-form").addEventListener("submit", async (ev) => {
   if (!url) return;
   const btn = $("#gen-btn");
   btn.disabled = true;
-  setStatus(`Analyzing ${url}: reading the page, finding the data, checking one item page…`, "", true);
+  const wholeSite = $("#whole-site").checked;
+  const want = {};
+  for (const part of $("#want").value.split(";")) {
+    const [field, ...rest] = part.split("=");
+    const key = field.trim().toLowerCase().replace(/\W+/g, "_");
+    if (key) want[key] = rest.join("=").trim() || null;
+  }
+  if (wholeSite && Object.keys(want).length) {
+    setStatus("Choose one: study the whole site, or only this content from one page.", "err");
+    btn.disabled = false;
+    return;
+  }
+  setStatus(wholeSite ? `Studying ${url}: reading up to 25 pages to see how the site is organised. This can take a minute…`
+    : `Analyzing ${url}: reading the page, finding the data, checking one item page…`, "", true);
   try {
     const res = await api("/api/generate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url, render_js: $("#render-js").checked, browser: $("#browser").value,
-                             name: $("#api-name").value.trim() || null }),
+                             name: $("#api-name").value.trim() || null, whole_site: wholeSite,
+                             want: Object.keys(want).length ? want : null }),
     });
     const eps = Object.keys(res.endpoints);
     setStatus(`API "${res.name}" is ready (${KIND_LABEL[res.kind] || res.kind}), with ${eps.length} endpoint${eps.length > 1 ? "s" : ""}: ${eps.map((e) => "/" + e).join(", ")}`, "ok");

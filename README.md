@@ -74,6 +74,53 @@ for b in site.iterate("products", max_pages=5):   # follows pagination
     print(b["title"], b["price"]["amount"])
 ```
 
+## Study a whole site
+
+`generate` reads one page. `learn` reads a sample of the site (25 pages at most), works out which kinds of
+pages it has, and designs one API with an endpoint for each kind:
+
+```powershell
+scrapeapi learn https://books.toscrape.com/ -o books.yaml
+```
+```
+  /catalogue/*/index.html  (37 seen)
+      /product: 6 fields, learned from 3 pages
+  /catalogue/category/books/*/index.html  (50 seen)
+      /products_by_category: a list, 9 items on the page read
+```
+```powershell
+scrapeapi run books.yaml products_by_category category=mystery_3
+```
+
+It groups the site's addresses by their shape and compares pages of the same shape: what differs between
+them is data, what is the same everywhere is the template. Start from a section (`https://site/jobs/`) to study
+only that part. It only follows ordinary links, never ones like "log in", "add to cart" or "delete".
+
+## Ask for the content you want
+
+Copy an example of each value from the page. scrapeapi finds the records that hold them, wherever they are
+(HTML, a table, or JSON), and uses your field names:
+
+```powershell
+scrapeapi generate https://books.toscrape.com/ --want "book=A Light in the Attic" --want cost=51.77 --want rating
+```
+
+A name without an example (`rating`) picks the detected field that fits it. In Python:
+`generate(url, want={"book": "A Light in the Attic", "cost": "51.77", "rating": None})`.
+
+## What it can read
+
+| Works | Does not work |
+|---|---|
+| Shops, catalogues, search results, directories | Pages behind a login or paywall |
+| Data tables (columns are named after their headers) | Sites that block programs (Cloudflare, captchas) |
+| Articles and blogs (title, author, date, text) | Pages the site's robots.txt closes to programs |
+| JavaScript sites (with the browser support) | Text inside images, videos, PDF and Excel files |
+| JSON, XML, CSV and JSON Lines files, RSS/Atom feeds, sitemaps | |
+
+The detection is a set of rules, not an AI model, so some unusual pages come out incomplete or with
+odd field names. Use `--want`, or edit the spec.
+
 ## Fastest source first
 
 Scraping HTML is the last resort. `generate` checks these sources in order and uses the first one that works:
@@ -86,7 +133,8 @@ Scraping HTML is the last resort. `generate` checks these sources in order and u
 | **WordPress REST API** | WordPress sites | 100 posts per request, trimmed with `_fields` to only what is read |
 | **The page's hidden API** | Pages built by JavaScript | The page is opened once in a headless browser to see which JSON API it calls (scrolling triggers the next page, which reveals the paging). That API is then called directly, without a browser. GET and POST (JSON body) are both supported. Cookies and auth headers are never reused. |
 | **Embedded JSON** | Next.js `__NEXT_DATA__`, `window.__INITIAL_STATE__`, `var data = [...]`, JSON-LD lists | Complete records in the same request, no CSS selectors to break |
-| **HTML** | Anything else | CSS selectors, detected as described below |
+| **A data file** | The URL is a CSV, TSV, XML or JSON Lines file | One request, every record |
+| **HTML** | Anything else | Selectors for blocks, tables and articles, detected as described below |
 
 Two more formats are added as extra endpoints when the site has them:
 
@@ -173,6 +221,30 @@ if not report.ok:
     for e in report.endpoints:
         print(e.name, e.status, e.problems, e.note)
 ```
+
+## Repair it
+
+When `check` finds something broken, `heal` looks for where the data went. Your field names stay
+the same, so code that uses the API keeps working:
+
+```powershell
+scrapeapi heal books.yaml           # show the repair, save nothing
+scrapeapi heal books.yaml --apply   # save it, and keep the old file as books.yaml.bak
+```
+```
+books.yaml: REPAIRED
+
+  /products
+    price: p.price_color  ->  p.cost
+      confirmed: has 5 of 5 saved values, now e.g. '51.77'
+```
+
+- **confirmed**: the new place holds values that `generate` or `check --save-baseline` saved earlier.
+- **likely**: the same kind of field was found under the same name, but with other values. Prices change,
+  so this can be right, but look at the example before you save.
+
+A field that can't be matched is left alone and listed as still broken. Pagination is not tested, so
+try `page=2` after a repair that changed an address or the items.
 
 ## How HTML detection works
 

@@ -1,9 +1,10 @@
-"""Command line: scrapeapi generate | run | check | crawl | bench | serve | studio."""
+"""Command line: scrapeapi generate | learn | run | check | heal | crawl | bench | serve | studio."""
 from __future__ import annotations
 
 import argparse
 import glob
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -16,14 +17,16 @@ from .check import accept, check, write_baseline
 from .client import Site
 from .fetch import BlockedByRobots, BlockedBySite, Fetcher, RateLimited
 from .generate import GenerationError, generate
+from .heal import heal, save_healed
+from .learn import learn
 from .spec import Settings, SiteSpec
 
 FRIENDLY = (GenerationError, BlockedBySite, BlockedByRobots, RateLimited)
 
 
-def _generate_or_explain(url, **kwargs):
+def _generate_or_explain(url, make=generate, **kwargs):
     try:
-        return generate(url, **kwargs)
+        return make(url, **kwargs)
     except FRIENDLY as e:
         print(f"error: {e}", file=sys.stderr)
     except httpx.HTTPStatusError as e:
@@ -33,15 +36,47 @@ def _generate_or_explain(url, **kwargs):
     return None
 
 
+def _wanted(items: list[str]) -> dict[str, str | None]:
+    """--want price=51.77 --want title  ->  {"price": "51.77", "title": None}"""
+    out: dict[str, str | None] = {}
+    for item in items or []:
+        name, _, example = item.partition("=")
+        name = re.sub(r"\W+", "_", name.strip().lower()).strip("_")
+        if not name:
+            raise ValueError(f"--want needs a field name, got {item!r}")
+        out[name] = example.strip() or None
+    return out
+
+
 def _cmd_generate(args) -> int:
+    want = _wanted(args.want)
     settings = Settings(render_js=args.render_js, respect_robots=not args.ignore_robots, delay=args.delay)
     fetcher = Fetcher(settings)
     print(f"Analyzing {args.url} ...", file=sys.stderr)
     spec = _generate_or_explain(args.url, name=args.name, settings=settings, fetcher=fetcher,
-                                html_only=args.html_only, browser=args.browser)
+                                html_only=args.html_only, browser=args.browser, want=want)
     if spec is None:
         return 1
-    out = args.output or f"{spec.name}.yaml"
+    return _save_and_show(spec, args.output, fetcher)
+
+
+def _cmd_learn(args) -> int:
+    settings = Settings(render_js=args.render_js, delay=args.delay)
+    fetcher = Fetcher(settings)
+    print(f"Studying {args.url} (up to {args.max_pages} pages) ...", file=sys.stderr)
+    report = _generate_or_explain(args.url, make=learn, name=args.name, settings=settings, fetcher=fetcher,
+                                  browser=args.browser, max_pages=args.max_pages,
+                                  say=lambda text: print(text, file=sys.stderr))
+    if report is None:
+        return 1
+    print(f"\nRead {report.pages_read} page(s). What the site is made of:")
+    for shape, seen, what in report.findings:
+        print(f"  {shape}  ({seen} seen)\n      {what}")
+    return _save_and_show(report.spec, args.output, fetcher)
+
+
+def _save_and_show(spec: SiteSpec, output: str | None, fetcher: Fetcher) -> int:
+    out = output or f"{spec.name}.yaml"
     try:
         spec.baseline = accept(spec, check(spec, fetcher=fetcher))  # lets 'scrapeapi check' notice changes later
     except ValueError as e:
@@ -50,6 +85,8 @@ def _cmd_generate(args) -> int:
 
     site = Site(spec, fetcher=fetcher)  # pages are cached, so this preview costs few extra requests
     print(f"\nGenerated API '{spec.name}' -> {out}\n")
+    if "Not found:" in (spec.note or ""):
+        print(f"  {spec.note[spec.note.index('Not found:'):]}\n")
     print("Formats found on the site:")
     for f in spec.formats:
         per = f" ({f.items_per_request} per request)" if f.items_per_request else ""
@@ -60,6 +97,9 @@ def _cmd_generate(args) -> int:
     print()
     for name, ep in spec.endpoints.items():
         params = ", ".join(f"{k}{'' if p.required else '=' + str(p.default)}" for k, p in ep.params.items())
+        for k, p in ep.params.items():
+            if p.required and p.type != "url" and p.examples:
+                params += f"   e.g. {k}={p.examples[0]}"
         print(f"  /{name}({params})  fields: {', '.join(ep.fields) or '(as the API sends them)'}")
         if ep.items and not any(p.required for p in ep.params.values()) and name == next(iter(spec.endpoints)):
             try:
@@ -131,6 +171,8 @@ def _cmd_check(args) -> int:
                 note = str(e)
         elif not report.has_baseline:
             note = "no baseline to compare with yet. If this looks right, run it again with --save-baseline"
+        if status == "broken" and not note:
+            note = f"to look for a repair: scrapeapi heal {path}"
         statuses.add(status)
         results.append({"file": path, **report.to_dict(), "status": status, "message": note})
         if args.json:
@@ -146,6 +188,41 @@ def _cmd_check(args) -> int:
     if args.json:
         print(json.dumps(results, indent=2, ensure_ascii=False))
     return 1 if "broken" in statuses else 2 if "unchecked" in statuses else 0
+
+
+def _cmd_heal(args) -> int:
+    """Exit code: 0 = works (now), 1 = still broken or the repair is not saved, 2 = could not check."""
+    print(f"Checking {args.spec} ...", file=sys.stderr)
+    report = heal(args.spec, browser=args.browser)
+    print(f"{args.spec}: {'NOTHING TO REPAIR' if report.status == 'ok' else report.status.upper()}")
+    if report.status in ("ok", "unchecked"):
+        for e in report.before.endpoints:
+            if e.note:
+                print(f"  /{e.name}  {e.note}")
+        return 0 if report.status == "ok" else 2
+    for name in report.spec.endpoints:
+        ends = [text for n, text in report.endpoint_changes if n == name]
+        fields = [c for c in report.changes if c.endpoint == name]
+        if ends or fields:
+            print(f"\n  /{name}")
+        for text in ends:
+            print(f"    {text}")
+        for c in fields:
+            print(f"    {c.field}: {c.before}  ->  {c.after}")
+            print(f"      {c.confidence}: {c.reason}" + (f", now e.g. {c.example[:60]!r}" if c.example else ""))
+    if report.remaining:
+        print("\n  Still broken, to fix by hand:")
+        for name, problem in report.remaining:
+            print(f"    /{name}  {problem}")
+    if not report.changed:
+        return 1
+    if any(c.confidence == "likely" for c in report.changes):
+        print("\n  Look at the 'likely' ones: check that the example is what the field should hold.")
+    if not args.apply:
+        print(f"\n  Nothing is saved yet. To save: scrapeapi heal {args.spec} --apply")
+        return 1
+    print(f"\n  Saved. The old file, with any comments you wrote in it, is {save_healed(args.spec, report)}")
+    return 1 if report.remaining else 0
 
 
 def _cmd_crawl(args) -> int:
@@ -242,6 +319,9 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("url")
     g.add_argument("-o", "--output", help="spec file to write (default: <site>.yaml)")
     g.add_argument("--name", help="API name (default: from the domain)")
+    g.add_argument("--want", action="append", metavar="FIELD[=EXAMPLE]",
+                   help="the content you are after, with an example copied from the page, e.g. "
+                        "--want price=51.77 (repeat for more fields). Without an example, a detected field is picked by name")
     g.add_argument("--render-js", action="store_true", help="render pages in a headless browser")
     g.add_argument("--ignore-robots", action="store_true", help="do not check robots.txt")
     g.add_argument("--delay", type=float, default=0.5, help="seconds between requests (default 0.5)")
@@ -251,6 +331,18 @@ def main(argv: list[str] | None = None) -> int:
                         "(auto: only when the page itself has no data)")
     g.set_defaults(func=_cmd_generate)
 
+    l = sub.add_parser("learn", help="study a whole site and design an API with an endpoint per kind of page",
+                       description="Read a sample of the site's pages, work out which kinds of pages it has "
+                                   "(lists, categories, item pages, articles) and write one API for them.")
+    l.add_argument("url", help="the start page, or the part of the site you are interested in")
+    l.add_argument("-o", "--output", help="spec file to write (default: <site>.yaml)")
+    l.add_argument("--name", help="API name (default: from the domain)")
+    l.add_argument("--max-pages", type=int, default=25, help="pages to read at most (default 25)")
+    l.add_argument("--delay", type=float, default=0.5, help="seconds between requests (default 0.5)")
+    l.add_argument("--render-js", action="store_true", help="render every page in a headless browser (slow)")
+    l.add_argument("--browser", choices=["auto", "always", "never"], default="auto", help="as for generate")
+    l.set_defaults(func=_cmd_learn)
+
     k = sub.add_parser("check", help="test whether saved APIs still work, and say what broke",
                        description="Call every endpoint once and compare with the baseline saved in the spec. "
                                    "Exit code: 0 works, 1 something is broken, 2 could not check.")
@@ -259,6 +351,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="accept what the site returns now as normal, and store it in the spec file")
     k.add_argument("--json", action="store_true", help="print the result as JSON")
     k.set_defaults(func=_cmd_check)
+
+    h = sub.add_parser("heal", help="repair a saved API after the website changed",
+                       description="Find where lost fields went and show the repair. Saves only with --apply. "
+                                   "Exit code: 0 works, 1 still broken or not saved, 2 could not check.")
+    h.add_argument("spec")
+    h.add_argument("--apply", action="store_true", help="save the repair (the old file is kept as .bak)")
+    h.add_argument("--browser", choices=["auto", "always", "never"], default="auto",
+                   help="as for generate: look for the hidden API of JavaScript pages")
+    h.set_defaults(func=_cmd_heal)
 
     c = sub.add_parser("crawl", help="fetch everything: every item with its details, as JSON Lines")
     c.add_argument("spec")

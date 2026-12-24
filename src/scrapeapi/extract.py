@@ -397,6 +397,59 @@ def parse_sitemap(data: bytes | str) -> tuple[str, list[dict]]:
     return kind, out
 
 
+def csv_to_json(text: str) -> list[dict]:
+    """CSV/TSV with a header row -> one dict per row. Finds the delimiter itself."""
+    import csv
+    import io
+
+    text = text.lstrip("\ufeff")
+    sample = "\n".join(text.splitlines()[:20])
+    delimiter = max(",;\t|", key=lambda d: min((len(r) for r in csv.reader(io.StringIO(sample), delimiter=d) if r),
+                                               default=0))
+    rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), delimiter=delimiter, skipinitialspace=True)]
+    rows = [r for r in rows if any(r)]
+    if not rows:
+        return []
+    names: list[str] = []
+    for i, h in enumerate(rows[0]):
+        h = h or f"column_{i + 1}"
+        names.append(h if h not in names else f"{h}_{i + 1}")
+    return [{n: (r[i] if i < len(r) and r[i] != "" else None) for i, n in enumerate(names)} for r in rows[1:]]
+
+
+def jsonl_to_json(text: str) -> list:
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def xml_to_json(data: bytes | str) -> dict:
+    """Any XML -> nested dicts: attributes and child elements become keys, repeated children a list."""
+    def convert_el(el):
+        out: dict[str, Any] = {etree_localname_of(k): v for k, v in el.attrib.items()}
+        for c in el:
+            if not is_element(c):
+                continue
+            name, value = etree_localname(c), convert_el(c)
+            if name in out:
+                if not isinstance(out[name], list):
+                    out[name] = [out[name]]
+                out[name].append(value)
+            else:
+                out[name] = value
+        text = " ".join((el.text or "").split())
+        if not out:
+            return text or None
+        if text:
+            out["text"] = text
+        return out
+
+    root = _xml_root(data)
+    return {} if root is None else {etree_localname(root): convert_el(root)}
+
+
+def etree_localname_of(name: str) -> str:
+    return name.rsplit("}", 1)[-1]
+
+
 def etree_localname(el) -> str:
     tag = el.tag if isinstance(el.tag, str) else ""
     return tag.rsplit("}", 1)[-1]
@@ -408,6 +461,12 @@ def extract_page(endpoint: EndpointSpec, page) -> Any:
         return extract(endpoint, parse(page.html, page.url))
     if endpoint.source == "feed":
         docs = [feed_to_json(page.raw or page.html)]
+    elif endpoint.source == "csv":
+        docs = [csv_to_json(page.html)]
+    elif endpoint.source == "jsonl":
+        docs = [jsonl_to_json(page.html)]
+    elif endpoint.source == "xml":
+        docs = [xml_to_json(page.raw or page.html)]
     elif endpoint.source == "json":
         docs = [page.json()]
     else:

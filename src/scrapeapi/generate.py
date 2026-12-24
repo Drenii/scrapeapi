@@ -18,12 +18,14 @@ from typing import Literal
 from urllib.parse import urljoin, urlsplit
 
 from . import discover
-from .detect import find_detail, find_listing, find_next_link, first_value, page_template
+from .detect import Listing, article_fields, find_detail, find_listing, find_next_link, first_value, is_article, page_template
 from .extract import parse, select
+from .client import Site
 from .fetch import Fetcher, Page
+from .want import in_html, in_json, in_page, name_match
 from .spec import CrawlSpec, EndpointSpec, FormatInfo, ParamSpec, Settings, SiteSpec
 
-PRIORITY = ["openapi", "json", "shopify", "woocommerce", "wordpress", "xhr", "nextjs", "embedded", "html"]
+PRIORITY = ["openapi", "json", "csv", "jsonl", "xml", "shopify", "woocommerce", "wordpress", "xhr", "nextjs", "embedded", "html"]
 
 
 class GenerationError(Exception):
@@ -55,10 +57,20 @@ def _add_pagination(ep: EndpointSpec, page: Page, doc) -> None:
         del ep.params["page"]
 
 
+def _article(page: Page, doc, listing) -> EndpointSpec | None:
+    el = is_article(doc, listing)
+    if el is None:
+        return None
+    return EndpointSpec(
+        description="The text of one article, with its title and details", url="{url}",
+        params={"url": ParamSpec(type="url", default=page.url, description="Address of the article")},
+        fields=article_fields(doc, el), jsonld=find_detail(doc)[1])
+
+
 def _html_found(page: Page, doc, listing) -> discover.Found | None:
     if not listing:
         return None
-    plural = "products" if "price" in listing.fields else "items"
+    plural = "products" if any(f.type == "price" for f in listing.fields.values()) else "items"
     ep = EndpointSpec(description=f"{plural.capitalize()} ({listing.count} per page), read from the HTML of {page.url}",
                       url=_escape(page.url), items=listing.items_selector, fields=listing.fields)
     _add_pagination(ep, page, doc)
@@ -107,6 +119,75 @@ def _crawl_for(endpoints: dict[str, EndpointSpec], sitemap_ep: str | None, item_
     return None
 
 
+def _by_example(found: dict, page: Page, doc, examples: dict[str, str], names: list[str], fetcher: Fetcher, settings: Settings):
+    """(source, html listing, examples not found): the source whose records hold the examples."""
+    options = []
+
+    def add_named(m):  # asked for by name only: from the same records
+        for n in names:
+            match = name_match(n, list(m.pool))
+            if match:
+                m.fields.setdefault(n, m.pool[match])
+
+    for rank, kind in enumerate(k for k in PRIORITY if k in found and k != "html"):
+        f = found[kind]
+        for name, ep in f.endpoints.items():
+            if not ep.items or any(p.required for p in ep.params.values()):
+                continue
+            raw = SiteSpec(name="x", base_url=f.base_url or page.url, settings=settings,
+                           endpoints={name: ep.model_copy(update={"fields": {}})})
+            try:
+                rows = Site(raw, fetcher=fetcher).call(name)
+            except Exception:
+                continue
+            m = in_json(rows, examples, page.url)
+            if m.fields:
+                add_named(m)
+                if "url" in ep.fields:
+                    m.fields.setdefault("url", ep.fields["url"])
+                keep = {n: e for n, e in f.endpoints.items() if n != name}
+                options.append(((*m.score, -rank), discover.Found(
+                    kind, {name: ep.model_copy(update={"fields": m.fields}), **keep}, f.note, f.base_url,
+                    f.items_per_request), None, m))
+    if doc is not None:
+        m = in_html(doc, examples)
+        if m.items:
+            add_named(m)
+            listing = Listing(m.items, m.fields, len(m.rows), 0)
+            options.append(((*m.score, -90), _html_found(page, doc, listing), listing, m))
+        m = in_page(doc, examples)
+        if m.fields:
+            ep = EndpointSpec(description="The fields asked for, from a single page", url="{url}", fields=m.fields,
+                              params={"url": ParamSpec(type="url", default=page.url, description="Page to read")})
+            options.append(((*m.score, -99), discover.Found("html", {"page": ep}, "One page: reading the values from "
+                                                            "the HTML."), None, m))
+    if not options:
+        raise GenerationError(
+            f"None of the examples is on {page.url}: {', '.join(repr(v) for v in examples.values())}. Copy them exactly "
+            "as the page shows them. If the page is built with JavaScript, try the browser option.")
+    _, chosen, listing, m = max(options, key=lambda o: o[0])
+    return chosen, listing, [n for n in examples if n not in m.fields]
+
+
+def _by_name(endpoints: dict[str, EndpointSpec], names: list[str], keep: set[str]) -> list[str]:
+    """Reduce the endpoints to the named fields (renamed as asked); returns the names not found."""
+    got = set()
+    for ep in endpoints.values():
+        if ep.source in ("feed", "sitemap") or not ep.fields:
+            continue
+        fields = {n: f for n, f in ep.fields.items() if n in keep}
+        for n in names:
+            match = name_match(n, list(ep.fields))
+            if match:
+                fields[n] = ep.fields[match]
+                got.add(n)
+        if fields:
+            if ep.items and "url" in ep.fields:
+                fields.setdefault("url", ep.fields["url"])  # leads to the item's own page
+            ep.fields = fields
+    return [n for n in names if n not in got]
+
+
 def generate(
     url: str,
     *,
@@ -116,12 +197,16 @@ def generate(
     follow_detail: bool = True,
     html_only: bool = False,
     browser: Literal["auto", "always", "never"] = "auto",
+    want: dict[str, str | None] | None = None,
 ) -> SiteSpec:
     """Visit `url`, find every format the site serves its data in, and build an API on the fastest.
 
     `spec.kind` says which source was chosen, `spec.note` why, and `spec.formats` lists them all.
     `html_only=True` skips the search (useful to compare speeds). `browser` controls the
     headless-browser look for hidden APIs: 'auto' only when the page itself has no data.
+
+    `want` says which content you are after: field names with an example value copied from the
+    page, or None to pick a detected field by its name. E.g. {"title": "A Light in the Attic", "price": None}
     """
     settings = settings or Settings()
     fetcher = fetcher or Fetcher(settings)
@@ -135,7 +220,10 @@ def generate(
             found[f.kind] = f
 
     # 1. the URL is an API already, or the site links its API description
-    if not html_only:
+    from_file = None if html_only else discover.from_file(page)
+    if from_file:
+        add(from_file)
+    elif not html_only:
         if page.is_json:
             add(discover.from_json_url(page))
         else:
@@ -147,10 +235,15 @@ def generate(
                         break
 
     doc = listing = None
-    if not page.is_json:
+    if not page.is_json and not from_file:
         doc = parse(page.html, page.url)
         listing = find_listing(doc)
+        article = _article(page, doc, listing)
         add(_html_found(page, doc, listing))
+        if article:
+            rest = found.pop("html").endpoints if "html" in found else {}
+            found["html"] = discover.Found("html", {"article": article, **rest},
+                                           "The page is an article: reading its text and details from the HTML.")
         if not html_only:
             # 2. platform APIs (one request each, only when the page shows the platform)
             for finder in (discover.shopify, discover.woocommerce, discover.wordpress):
@@ -183,8 +276,15 @@ def generate(
             add(discover.sitemap(page, fetcher))
 
     chosen = next((found[k] for k in PRIORITY if k in found), None)
+    missing: list[str] = []
+    examples = {k: v for k, v in (want or {}).items() if v}
+    names = [k for k, v in (want or {}).items() if not v]
+    if examples:
+        chosen, listing, missing = _by_example(found, page, doc, examples, names, fetcher, settings)
     if chosen is None and doc is not None:
         fields, jsonld = find_detail(doc)
+        if jsonld and len(fields) < 2:
+            fields = fields or {}
         if len(fields) >= 2 or jsonld:
             chosen = discover.Found("html", {"page": EndpointSpec(
                 description="Fields from a single page", url="{url}",
@@ -205,6 +305,8 @@ def generate(
         note = "No API or data inside the page found: reading the HTML layout with CSS selectors."
 
     # a detail endpoint from the HTML item pages, when the chosen source has none
+    if "article" in endpoints:
+        follow_detail = False
     has_detail = any(not e.items and any(p.required for p in e.params.values()) for e in endpoints.values())
     if follow_detail and not has_detail and listing and chosen.kind in ("html", "nextjs", "embedded"):
         plural = next(iter(endpoints))
@@ -212,6 +314,11 @@ def generate(
         d = _html_detail(doc, listing, fetcher, singular, plural)
         if d and singular not in endpoints:
             endpoints[singular] = d
+
+    if names:
+        missing += _by_name(endpoints, names, set(examples))
+    if missing:
+        note += " Not found: " + ", ".join(missing) + "."
 
     for extra in ("feed", "sitemap"):
         if extra == "feed" and chosen.kind == "wordpress":

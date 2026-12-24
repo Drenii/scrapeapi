@@ -27,6 +27,7 @@ Status = Literal["ok", "warning", "broken", "unchecked", "skipped"]
 DETAIL_SAMPLES = 3  # item pages opened per detail endpoint
 MAX_RAW_FIELDS = 40  # endpoints without a field list: keys of the raw records to watch
 EMPTY = (None, "", [], {})
+SAVED_VALUES = 5  # values kept per field, for `heal`
 
 
 @dataclass
@@ -100,6 +101,9 @@ def _detail_values(site: Site, name: str, ep: EndpointSpec, param: str, samples:
         sources.append((crawl.list or crawl.sitemap, crawl.field, None if crawl.list else crawl.url_pattern))
     sources += [(n, param, None) for n, e in site.spec.endpoints.items()
                 if e.items and e.source not in ("feed", "sitemap") and param in e.fields]
+    seen = ep.params[param].examples
+    if seen and not (crawl and crawl.detail == name and crawl.param == param):
+        return list(seen[:DETAIL_SAMPLES])  # other lists may lead to another kind of page
     for source, key, pattern in sources:
         sample = samples.get(source)
         values = [r[key] for r in (sample.rows if sample else None) or []
@@ -108,7 +112,7 @@ def _detail_values(site: Site, name: str, ep: EndpointSpec, param: str, samples:
             values = [v for v in values if re.search(pattern, str(v))]
         if values:
             return list(dict.fromkeys(values))[:DETAIL_SAMPLES]
-    return []
+    return list((seen or [])[:DETAIL_SAMPLES])
 
 
 def _call(site: Site, name: str, ep: EndpointSpec, samples: dict[str, _Sample],
@@ -129,6 +133,8 @@ def _call(site: Site, name: str, ep: EndpointSpec, samples: dict[str, _Sample],
     else:
         values = _detail_values(site, name, ep, required[0], samples) if len(required) == 1 else []
         calls = [{required[0]: v} for v in values]
+        examples = {p: ep.params[p].examples[0] for p in required if ep.params[p].examples}
+        saved = {**examples, **saved}
         if not calls and all(p in saved for p in required):
             calls, from_saved = [{p: saved[p] for p in required}], True
         if not calls:
@@ -164,6 +170,17 @@ def _kind(v) -> str:
     return "list" if isinstance(v, list) else "object"
 
 
+def sample_text(v) -> str | None:
+    """A value as comparable text; None for values that are no help in recognising a field."""
+    if isinstance(v, dict):
+        v = v.get("amount")  # prices
+    if isinstance(v, list) and all(isinstance(x, str) for x in v):
+        v = " | ".join(v)
+    if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+        return None
+    return (f"{v:g}" if isinstance(v, float) and abs(v) < 1e5 else " ".join(str(v).split()))[:120] or None
+
+
 def _summarise(ep: EndpointSpec, rows: list) -> dict[str, FieldBaseline]:
     records = [r for r in rows if isinstance(r, dict)]
     if not records:
@@ -181,6 +198,7 @@ def _summarise(ep: EndpointSpec, rows: list) -> dict[str, FieldBaseline]:
             filled=round(len(values) / len(records), 2),
             kind=Counter(map(_kind, values)).most_common(1)[0][0] if values else None,
             varies=len({repr(v) for v in values}) > 1,
+            samples=[t for v in values[:SAVED_VALUES] if (t := sample_text(v))] or None if ep.fields else None,
         )
     return out
 

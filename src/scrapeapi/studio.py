@@ -27,6 +27,7 @@ from starlette.routing import Mount
 from .client import Site
 from .fetch import BlockedByRobots, BlockedBySite, Fetcher, RateLimited
 from .generate import GenerationError, _site_name, generate
+from .learn import learn
 from .server import create_app
 from .spec import Settings, SiteSpec
 
@@ -38,6 +39,10 @@ class GenerateRequest(BaseModel):
     name: Optional[str] = None
     render_js: bool = False
     browser: str = "auto"
+    whole_site: bool = False
+    """Study a sample of the site's pages instead of only this one."""
+    want: Optional[dict[str, Optional[str]]] = None
+    """Field names, each with an example value from the page or null."""
 
 
 def _clean_name(name: str) -> str:
@@ -156,7 +161,11 @@ class Studio:
             wanted = _clean_name(req.name) if req.name else _site_name(url)
             try:
                 browser = req.browser if req.browser in ("auto", "always", "never") else "auto"
-                spec = generate(url, name=wanted, settings=settings, fetcher=fetcher, browser=browser)
+                if req.whole_site:
+                    spec = learn(url, name=wanted, settings=settings, fetcher=fetcher, browser=browser).spec
+                else:
+                    spec = generate(url, name=wanted, settings=settings, fetcher=fetcher, browser=browser,
+                                    want=req.want)
             except GenerationError as e:
                 raise HTTPException(422, str(e))
             except BlockedByRobots as e:

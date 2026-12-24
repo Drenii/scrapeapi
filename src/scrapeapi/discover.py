@@ -18,7 +18,16 @@ from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
 
 from lxml import html as lxml_html
 
-from .extract import embedded_docs, feed_to_json, get_path, parse_sitemap, select
+from .extract import (
+    csv_to_json,
+    embedded_docs,
+    feed_to_json,
+    get_path,
+    jsonl_to_json,
+    parse_sitemap,
+    select,
+    xml_to_json,
+)
 from .fetch import Fetcher, Page
 from .spec import EndpointSpec, FieldSpec, ParamSpec
 
@@ -60,7 +69,7 @@ RATING_KEYS = ["rating", "averagerating", "ratingvalue", "stars", "reviewrating"
 WRAPPER_KEYS = {"rendered", "text", "value", "en", "default", "raw"}
 
 
-def find_item_lists(doc, max_depth: int = 8) -> list[tuple[str, list, float]]:
+def find_item_lists(doc, max_depth: int = 8, min_keys: int = 3) -> list[tuple[str, list, float]]:
     """All lists of similar objects in a JSON document, best first: (path, list, score)."""
     out = []
 
@@ -72,7 +81,7 @@ def find_item_lists(doc, max_depth: int = 8) -> list[tuple[str, list, float]]:
             if len(dicts) >= 2 and len(dicts) >= 0.8 * len(o):
                 counts = Counter(k for x in dicts for k in x)
                 common = [k for k, c in counts.items() if c >= 0.6 * len(dicts)]
-                if len(common) >= 3:
+                if len(common) >= min_keys:
                     keys = {_norm(k) for k in common}
                     score = len(dicts) ** 0.5 * len(common)
                     if keys & set(TITLE_KEYS):
@@ -272,7 +281,7 @@ def from_json_url(page: Page) -> Found | None:
         return None
     if isinstance(doc, dict) and ("openapi" in doc or "swagger" in doc) and "paths" in doc:
         return from_openapi(doc, page.url)
-    lists = find_item_lists(doc)
+    lists = find_item_lists(doc) or find_item_lists(doc, min_keys=2)
     parts = urlsplit(page.url)
     base = f"{parts.scheme}://{parts.netloc}"
     if not lists:
@@ -289,6 +298,43 @@ def from_json_url(page: Page) -> Found | None:
     )
     return Found("json", {name: ep}, "The URL is already a JSON API: records are returned as the site sends "
                  "them, with pagination added.", base, len(rows))
+
+
+def from_file(page: Page) -> Found | None:
+    """The URL is a data file: CSV, TSV, JSON Lines, XML, or a feed or sitemap opened directly."""
+    path = urlsplit(page.url).path.lower()
+    text = page.html.lstrip("\ufeff \r\n\t")
+    parts = urlsplit(page.url)
+    base = f"{parts.scheme}://{parts.netloc}"
+    url = page.url.replace("{", "{{").replace("}", "}}")
+    kind, name, path_to_items, rows = None, "rows", "$", []
+    if text.startswith("{") and (path.endswith((".jsonl", ".ndjson")) or "ndjson" in page.content_type):
+        try:
+            kind, rows = "jsonl", jsonl_to_json(page.html)
+        except ValueError:
+            return None
+    elif not text.startswith(("<", "{", "[")) and (path.endswith((".csv", ".tsv")) or "csv" in page.content_type
+                                                  or "tab-separated" in page.content_type):
+        kind, rows = "csv", csv_to_json(page.html)
+    elif text.startswith("<") and not re.search(r"<html|<!doctype html", text[:3000], re.I) and \
+            (text.startswith("<?xml") or "xml" in page.content_type or path.endswith(".xml")):
+        data = page.raw or page.html
+        if re.search(r"<(rss|feed|rdf:RDF)\b", text[:2000]):
+            return _feed_found(page.url, feed_to_json(data))
+        if re.search(r"<(urlset|sitemapindex)\b", text[:2000]):
+            return _sitemap_found(page.url, *parse_sitemap(data))
+        doc = xml_to_json(data)
+        lists = find_item_lists(doc) or find_item_lists(doc, min_keys=2)
+        if not lists:
+            ep = EndpointSpec(source="xml", url=url, description=f"The XML document at {page.url}")
+            return Found("xml", {"data": ep}, "The URL is an XML document: it is served as JSON.", base) if doc else None
+        path_to_items, rows, _ = lists[0]
+        kind, name = "xml", _snake(path_to_items.split(".")[-1])
+    if not kind or not rows:
+        return None
+    label = {"csv": "a table file (CSV)", "jsonl": "a JSON Lines file", "xml": "an XML document"}[kind]
+    ep = EndpointSpec(source=kind, url=url, items=path_to_items, description=f"The {len(rows)} records of {page.url}")
+    return Found(kind, {name: ep}, f"The URL is {label}: its records are served as they are.", base, len(rows))
 
 
 # OpenAPI / Swagger -----------------------------------------------------------
@@ -644,19 +690,24 @@ def feed(page: Page, fetcher: Fetcher) -> Found | None:
             doc = feed_to_json(fp.raw or fp.html)
         except Exception:
             continue
-        if not doc["items"]:
-            continue
-        ep = EndpointSpec(
-            source="feed", url=url.replace("{", "{{").replace("}", "}}"), items="items",
-            fields={"title": FieldSpec(path="title", type="html"), "url": FieldSpec(path="link", type="url"),
-                    "date": FieldSpec(path="date"), "summary": FieldSpec(path="summary", type="html"),
-                    "author": FieldSpec(path="author"), "categories": FieldSpec(path="categories", many=True),
-                    "image": FieldSpec(path="image", type="image")},
-            description=f"The site's RSS/Atom feed: the {len(doc['items'])} latest entries")
-        parts = urlsplit(page.url)
-        return Found("feed", {"feed": ep}, f"RSS/Atom feed with the {len(doc['items'])} latest entries.",
-                     f"{parts.scheme}://{parts.netloc}", len(doc["items"]))
+        if doc["items"]:
+            return _feed_found(url, doc)
     return None
+
+
+def _feed_found(url: str, doc: dict) -> Found | None:
+    if not doc["items"]:
+        return None
+    ep = EndpointSpec(
+        source="feed", url=url.replace("{", "{{").replace("}", "}}"), items="items",
+        fields={"title": FieldSpec(path="title", type="html"), "url": FieldSpec(path="link", type="url"),
+                "date": FieldSpec(path="date"), "summary": FieldSpec(path="summary", type="html"),
+                "author": FieldSpec(path="author"), "categories": FieldSpec(path="categories", many=True),
+                "image": FieldSpec(path="image", type="image")},
+        description=f"The site's RSS/Atom feed: the {len(doc['items'])} latest entries")
+    parts = urlsplit(url)
+    return Found("feed", {"feed": ep}, f"RSS/Atom feed with the {len(doc['items'])} latest entries.",
+                 f"{parts.scheme}://{parts.netloc}", len(doc["items"]))
 
 
 def sitemap(page: Page, fetcher: Fetcher) -> Found | None:
@@ -671,16 +722,23 @@ def sitemap(page: Page, fetcher: Fetcher) -> Found | None:
             kind, entries = parse_sitemap(sp.raw or sp.html)
         except Exception:
             continue
-        if not entries:
-            continue
-        what = f"an index of {len(entries)} sitemaps" if kind == "index" else f"{len(entries)} page addresses"
-        ep = EndpointSpec(
-            source="sitemap", url=url.replace("{", "{{").replace("}", "}}"), items="$", page_size=1000,
-            params={"match": ParamSpec(description="Only addresses containing this text (or matching this regex)"),
-                    **_page_param()},
-            description="Every page address the site lists in its sitemap.xml (1000 per page)")
-        return Found("sitemap", {"sitemap": ep}, f"sitemap.xml: {what}.", base)
+        if entries:
+            return _sitemap_found(url, kind, entries)
     return None
+
+
+def _sitemap_found(url: str, kind: str, entries: list[dict]) -> Found | None:
+    if not entries:
+        return None
+    parts = urlsplit(url)
+    base = f"{parts.scheme}://{parts.netloc}"
+    what = f"an index of {len(entries)} sitemaps" if kind == "index" else f"{len(entries)} page addresses"
+    ep = EndpointSpec(
+        source="sitemap", url=url.replace("{", "{{").replace("}", "}}"), items="$", page_size=1000,
+        params={"match": ParamSpec(description="Only addresses containing this text (or matching this regex)"),
+                **_page_param()},
+        description="Every page address the site lists in its sitemap.xml (1000 per page)")
+    return Found("sitemap", {"sitemap": ep}, f"sitemap.xml: {what}.", base)
 
 
 def url_pattern(urls: list[str]) -> str | None:

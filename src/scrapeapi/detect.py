@@ -28,12 +28,42 @@ from .spec import FieldSpec
 
 SKIP_TAGS = {"script", "style", "noscript", "svg", "template", "head", "iframe", "link", "meta",
              "br", "hr", "path", "option", "source", "input", "button", "select", "form"}
-BAD_CONTEXT = re.compile(r"\b(nav|navbar|menu|footer|header|breadcrumbs?|pagination|pager|sidebar|cookie|social|share)\b", re.I)
+BAD_CONTEXT = re.compile(r"\b(nav|navbar|menu|footer|header|breadcrumbs?|pagination|pager|prevnext|sidebar|cookie|social|share)\b", re.I)
 GOOD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 GENERATED = re.compile(r"\d{3,}|^(css|sc|jsx|svelte|emotion|tw)-|__[A-Za-z0-9-]{5,}$")
 AVAILABILITY_RE = re.compile(r"\b(in stock|out of stock|sold out|available|unavailable|pre-?order)\b", re.I)
 RATING_TEXT_RE = re.compile(r"^\s*(rated\s*)?\d(?:[.,]\d+)?\s*(?:/\s*(?:5|10)|out of (?:5|10)|stars?)?\s*$", re.I)
 NEXT_TEXT_RE =re.compile(r"^(next( page)?|›|»|>|→|next ›|next »|next →|weiter|suivant|siguiente|avanti|para)$", re.I)
+
+
+# classes that say how something looks, not what it is
+STYLE_CLASS = re.compile(
+    r"^(?:[a-z]{1,2}|f\d|tmp|is|has|js|col|row|flex|inline|block|text|font|color|fg|bg|btn|button|float|pull|small|large|"
+    r"big|muted|lead|clearfix|container|wrapper|grid|nowrap|active|first|last|odd|even|link|icon|badge|right|left|center|"
+    r"hidden|visible|show|no|sr|w|h|mb|mt|pt|pb|px|py|mx|my|border|rounded|shadow|align|d|display|position|card|item|"
+    r"panel|box|content|inner|outer|details?|mw|octicon|span|div)(?:[-_].*|\d+)?$", re.I)
+TAG_NAMES = {"a": "link", "p": "text", "span": "text", "div": "text", "time": "date", "small": "note", "b": "label",
+             "strong": "label", "em": "note", "i": "note", "li": "entry", "dd": "value", "dt": "label", "td": "value"}
+BAD_LINK = re.compile(r"log-?in|sign-?in|sign-?up|register|return_to|/share|mailto:|javascript:|#", re.I)
+JSONLD_TYPES = ("Product", "Article", "NewsArticle", "BlogPosting", "JobPosting", "Recipe", "Event", "Book", "Movie",
+                "Course", "SoftwareApplication", "LocalBusiness", "Restaurant", "RealEstateListing", "Vehicle")
+
+
+def field_name(el) -> str:
+    """A name for what `el` holds, from the page's own labels."""
+    if el.get("itemprop"):
+        return _snake(el.get("itemprop"))
+    if el.tag == "time":
+        return "date"
+    for node in (el, el.getparent()):
+        if node is None:
+            continue
+        for c in good_classes(node):
+            if not STYLE_CLASS.match(c):
+                return _snake(re.sub(r"[-_](text|label|value|wrapper|container)$", "", c))
+    if re.match(r"h[1-6]$", el.tag):
+        return "heading"
+    return TAG_NAMES.get(el.tag, el.tag)
 
 
 # -- selector building ------------------------------------------------------
@@ -90,10 +120,12 @@ def unique_css(el, root) -> str:
 
 def _bad_context(el) -> bool:
     cur, depth = el, 0
-    while cur is not None and depth < 12:
+    while cur is not None and depth < 12 and cur.tag not in ("body", "html"):  # those carry theme settings as classes
         if cur.tag in ("nav", "header", "footer", "aside"):
             return True
-        label = f"{cur.get('id') or ''} {cur.get('class') or ''} {cur.get('role') or ''}"
+        # 'with-sidebar' says something about the neighbours, not about this element
+        classes = re.sub(r"\b(?:with|has|no|js|is)-\S+", "", cur.get("class") or "")
+        label = f"{cur.get('id') or ''} {classes} {cur.get('role') or ''}"
         if BAD_CONTEXT.search(label.replace("-", " ").replace("_", " ")):
             return True
         cur, depth = cur.getparent(), depth + 1
@@ -195,10 +227,12 @@ def item_selector(root, cand: ListCandidate) -> str:
         if members <= set(got) and len(got) <= 1.5 * len(members):
             return sel
     parent = cand.items[0].getparent()
-    sel = unique_css(parent, root) + " > " + cand.tag + "".join("." + c for c in cand.classes)
-    if sel.startswith("/"):  # parent needed an XPath
-        return sel + "/" + cand.tag
-    return sel
+    path = unique_css(parent, root)
+    if path.startswith("/"):  # parent needed an XPath
+        return path + "/" + cand.tag
+    if not path:  # directly in <body>
+        path = parent.tag
+    return path + " > " + cand.tag + "".join("." + c for c in cand.classes)
 
 
 # -- fields inside an item ---------------------------------------------------
@@ -323,6 +357,8 @@ def _field_candidates(items: list) -> list[_FieldCand]:
             kinds.append(("href", "href"))
         if el.get("title"):
             kinds.append(("title", "title"))
+        if el.tag == "time" and el.get("datetime"):
+            kinds.insert(0, ("datetime", "date"))
         if el.tag == "img":
             kinds += [("src", "src"), ("alt", "alt")]
         if el.get("data-rating") or re.search(r"rating|stars?\b", el.get("class") or "", re.I):
@@ -428,8 +464,10 @@ def name_fields(cands: list[_FieldCand]) -> dict[str, FieldSpec]:
         return s + min(avg, 80) / 80
 
     ranked = sorted(cands, key=title_score, reverse=True)
+    title_el = None
     if ranked and title_score(ranked[0]) > 0:
         take("title", ranked[0])
+        title_el = ranked[0].el
 
     single = [c for c in cands if not c.many]
     prices = [c for c in single if _is_price(c) and free(c)]
@@ -441,7 +479,12 @@ def name_fields(cands: list[_FieldCand]) -> dict[str, FieldSpec]:
         take("old_price" if struck else "price", c, "price")
 
     for kind, name, ftype in (("href", "url", "url"), ("src", "image", "image"), ("rating", "rating", "rating")):
-        for c in sorted(single, key=lambda c: c.attr is None):  # attributes before text
+        def order(c):  # attributes before text; for links, the one on the title, never "log in"
+            bad = kind == "href" and sum(bool(BAD_LINK.search(v)) for v in c.values if v) > 0.5 * len(c.values)
+            on_title = title_el is not None and (c.el is title_el or c.el in title_el.iterancestors()
+                                                 or title_el in c.el.iterancestors())
+            return bad, c.attr is None, not (kind == "href" and on_title)
+        for c in sorted(single, key=order):
             if c.kind == kind and free(c):
                 take(name, c, ftype)
                 break
@@ -449,8 +492,7 @@ def name_fields(cands: list[_FieldCand]) -> dict[str, FieldSpec]:
     # list fields (tags, colours, sizes...)
     for c in cands:
         if c.many and c.kind == "text" and free(c):
-            classes = good_classes(c.el)
-            base = _snake(classes[0]) if classes else c.el.tag
+            base = field_name(c.el)
             take(base if base.endswith("s") else base + "s", c)
 
     def contains_list(c):
@@ -462,16 +504,17 @@ def name_fields(cands: list[_FieldCand]) -> dict[str, FieldSpec]:
             continue
         if c.kind == "title" and "title" in fields:
             continue
+        if c.kind == "text" and c.el.tag == "time" and c.el.get("datetime"):
+            continue  # the machine-readable date is used instead
         vals = [v for v in c.values if v]
-        if c.el.get("itemprop"):
-            name = _snake(c.el.get("itemprop"))
-        elif any(AVAILABILITY_RE.search(v) for v in vals):
+        if c.el.get("itemprop") or c.kind == "date":
+            name = field_name(c.el)
+        elif any(len(v) < 60 and AVAILABILITY_RE.search(v) for v in vals):
             name = "availability"
         elif mean(len(v) for v in vals) > 150:
             name = "description"
         else:
-            classes = good_classes(c.el) or good_classes(c.el.getparent())
-            name = _snake(classes[0]) if classes else c.el.tag
+            name = field_name(c.el)
         take(name, c)
         extras += 1
     return fields
@@ -485,7 +528,170 @@ class Listing:
     score: float
 
 
+# -- tables --------------------------------------------------------------------
+def _cells(tr) -> list:
+    return [c for c in tr if is_element(c) and c.tag in ("td", "th")]
+
+
+def _span(cell, attr: str) -> int:
+    v = cell.get(attr) or "1"
+    return max(1, min(int(v), 50)) if v.isdigit() else 1
+
+
+def _header(rows: list) -> list[str]:
+    """Column names from one or more header rows, following colspan and rowspan."""
+    grid: dict[tuple[int, int], str] = {}
+    for r, tr in enumerate(rows):
+        c = 0
+        for cell in _cells(tr):
+            while (r, c) in grid:
+                c += 1
+            text = re.sub(r"\[[^\]]*\]", "", text_of(cell)).strip()  # footnote marks
+            for dr in range(_span(cell, "rowspan")):
+                for dc in range(_span(cell, "colspan")):
+                    grid[(r + dr, c + dc)] = text
+            c += _span(cell, "colspan")
+    width = max((c for _, c in grid), default=-1) + 1
+    return [" ".join(dict.fromkeys(t for r in range(len(rows)) if (t := grid.get((r, c), "")))) for c in range(width)]
+
+
+def _table_path(table, root) -> str:
+    ident = table.get("id")
+    if ident and '"' not in ident:
+        return f'//table[@id="{ident}"]'
+    for c in good_classes(table):
+        path = f'//table[contains(concat(" ", normalize-space(@class), " "), " {c} ")]'
+        same = root.xpath(path)
+        if table in same:
+            return f"({path})[{same.index(table) + 1}]"
+    return f"(//table)[{root.xpath('//table').index(table) + 1}]"
+
+
+def find_tables(doc: Document) -> list[Listing]:
+    """Data tables with a header row, best first. The columns are named after their headers."""
+    out = []
+    for table in doc.root.iter("table"):
+        if table.xpath(".//table"):
+            continue  # layout
+        rows = [tr for tr in table.iter("tr") if _cells(tr)]
+        head = []
+        for tr in rows:
+            if all(c.tag == "th" for c in _cells(tr)) or tr.getparent().tag == "thead":
+                head.append(tr)
+            else:
+                break
+        body = rows[len(head):]
+        if not head and len(rows) > 3:  # a header made of ordinary cells
+            first = [text_of(c) for c in _cells(rows[0])]
+            if len(first) > 1 and len(set(first)) == len(first) and all(
+                    f and len(f) < 40 and not re.search(r"\d", f) for f in first):
+                head, body = rows[:1], rows[1:]
+        if not head or len(body) < 2:
+            continue
+        header = _header(head)
+        width = Counter(len(_cells(tr)) for tr in body).most_common(1)[0][0]
+        if width < 2 or abs(len(header) - width) > 1:
+            continue
+        good = [tr for tr in body if len(_cells(tr)) == width and tr.xpath("./td")]
+        if len(good) < 2:
+            continue
+        path = _table_path(table, doc.root)
+        selector = f"{path}//tr[td][count(td|th)={width}]"
+        if head and any(_cells(tr) and len(_cells(tr)) == width and tr.xpath("./td") for tr in head):
+            selector = f"({selector})[position()>{sum(bool(tr.xpath('./td')) for tr in head)}]"
+        fields: dict[str, FieldSpec] = {}
+        for i in range(min(width, 40)):
+            cells = [_cells(tr)[i] for tr in good]
+            texts = [text_of(c) for c in cells]
+            label = header[i] if i < len(header) else ""
+            name = _snake(label)[:50].strip("_") if re.search(r"[A-Za-z]", label) else f"column_{i + 1}"
+            base, k = name, 2
+            while name in fields:
+                name, k = f"{base}_{k}", k + 1
+            sel = f"./*[self::td or self::th][{i + 1}]"
+            filled = [t for t in texts if t]
+            is_price = filled and sum(looks_like_price(t) for t in filled) >= 0.6 * len(filled)
+            if filled:
+                fields[name] = FieldSpec(selector=sel, type="price" if is_price else "text")
+            if "url" not in fields and sum(bool(c.xpath(".//a[@href]")) for c in cells) >= 0.7 * len(cells):
+                hrefs = [c.xpath(".//a/@href")[0] for c in cells if c.xpath(".//a/@href")]
+                if len(set(hrefs)) > 0.5 * len(hrefs) and not BAD_LINK.search(hrefs[0]):
+                    fields["url"] = FieldSpec(selector=sel + "//a[@href]", attr="href", type="url")
+            if not filled and "image" not in fields and all(c.xpath(".//img") for c in cells):
+                fields["image"] = FieldSpec(selector=sel + "//img", attr="src", type="image")
+        if len(fields) >= 2:
+            out.append(Listing(selector, fields, len(select(doc.root, selector)), sum(len(text_of(t)) for t in good)))
+    out.sort(key=lambda t: -t.score)
+    return out
+
+
+# -- articles --------------------------------------------------------------------
+def find_article(doc: Document):
+    """(element holding the text, length of its paragraphs) if the page is mostly one text."""
+    body = doc.root.find("body")
+    if body is None:
+        return None, 0
+    lengths = {p: len(text_of(p)) for p in body.iter("p") if not _bad_context(p)}
+    total = sum(lengths.values())
+    if total < 1500:
+        return None, 0
+
+    def inside(el):
+        return sum(n for p, n in lengths.items() if el is p or el in p.iterancestors())
+
+    el = body
+    while True:
+        down = next((c for c in el if is_element(c) and c.tag != "p" and inside(c) >= 0.8 * total), None)
+        if down is None:
+            return el, inside(el)
+        el = down
+
+
+def article_fields(doc: Document, el) -> dict[str, FieldSpec]:
+    root = doc.root
+    fields = {k: f for k, f in find_detail(doc)[0].items() if k in ("title", "description", "image")}
+    for name, options in (
+        ("author", (('meta[name="author"]', "content"), ('[itemprop="author"]', None), ('a[rel="author"]', None))),
+        ("date", (('meta[property="article:published_time"]', "content"), ('[itemprop="datePublished"]', "datetime"),
+                  ("time[datetime]", "datetime"))),
+    ):
+        for sel, attr in options:
+            got = select(root, sel)
+            if got and (got[0].get(attr) if attr else text_of(got[0])):
+                fields[name] = FieldSpec(selector=sel, attr=attr)
+                break
+    sel = unique_css(el, root)
+    fields["content"] = FieldSpec(selector=f"{sel}//p" if sel.startswith("/") else f"{sel} p", many=True)
+    return fields
+
+
+def is_article(doc: Document, listing: Listing | None):
+    """The element with the text, if the page is about one text rather than about a list."""
+    el, length = find_article(doc)
+    if el is None or listing is None:
+        return el
+    items = select(doc.root, listing.items_selector)
+    in_items = sum(len(text_of(p)) for i in items for p in i.iter("p"))
+    rest = length - in_items
+    return el if rest >= max(1500, 0.5 * sum(len(text_of(i)) for i in items)) else None
+
+
 def find_listing(doc: Document) -> Listing | None:
+    cards = _find_cards(doc)
+    table = next(iter(find_tables(doc)), None)
+    if table is None:
+        return cards
+    if cards is None:
+        return table
+    items, rows = select(doc.root, cards.items_selector), select(doc.root, table.items_selector)
+    inside = any(rows[0] is i or rows[0] in i.iter() or i in rows[0].iter() for i in items) or \
+        any(a.tag == "table" for a in items[0].iterancestors())
+    if inside or _bad_context(items[0]) or table.score >= sum(len(text_of(i)) for i in items):
+        return table
+    return cards
+
+
+def _find_cards(doc: Document) -> Listing | None:
     for cand in find_lists(doc.root)[:5]:
         fields = name_fields(_field_candidates(cand.items))
         if len(fields) >= 2:
@@ -613,7 +819,7 @@ def find_detail(doc: Document) -> tuple[dict[str, FieldSpec], str | None]:
             fields["specs"] = FieldSpec(selector=unique_css(el, root), type="table")
             break
 
-    jsonld_type = "Product" if jsonld_of_type(doc, "Product") else None
+    jsonld_type = next((t for t in JSONLD_TYPES if jsonld_of_type(doc, t)), None)
     return fields, jsonld_type
 
 

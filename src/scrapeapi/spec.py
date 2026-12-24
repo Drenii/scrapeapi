@@ -4,7 +4,7 @@ A spec is generated automatically by :func:`scrapeapi.generate`, saved as YAML,
 and can be hand-tuned afterwards. Both the Python client and the REST server
 are driven entirely by it.
 
-An endpoint reads one of three sources:
+An endpoint reads one of these sources:
 
 - ``html``: CSS/XPath selectors over the page (the fallback for any site)
 - ``json``: a JSON API: the site's own, a platform API such as Shopify's, or the hidden
@@ -12,6 +12,7 @@ An endpoint reads one of three sources:
 - ``embedded``: JSON embedded in the page (Next.js ``__NEXT_DATA__``, JSON-LD, ...)
 - ``feed``: an RSS/Atom feed
 - ``sitemap``: the site's sitemap.xml: the address of every page
+- ``csv``, ``jsonl``, ``xml``: a data file
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from ._version import __version__
 DEFAULT_USER_AGENT = f"Mozilla/5.0 (compatible; scrapeapi/{__version__}; +https://github.com/Drenii/scrapeapi)"
 
 FieldType = Literal["text", "url", "image", "price", "number", "rating", "table", "html", "raw"]
-SourceType = Literal["html", "json", "embedded", "feed", "sitemap"]
+SourceType = Literal["html", "json", "embedded", "feed", "sitemap", "csv", "jsonl", "xml"]
 
 
 class FieldSpec(BaseModel):
@@ -62,6 +63,8 @@ class ParamSpec(BaseModel):
     default: Optional[Union[int, str]] = None
     required: bool = False
     description: str = ""
+    examples: Optional[list[str]] = None
+    """Values that work, seen on the site."""
 
 
 class EndpointSpec(BaseModel):
@@ -143,6 +146,8 @@ class FieldBaseline(BaseModel):
     kind: Optional[str] = None
     varies: bool = False
     """Whether items had different values."""
+    samples: Optional[list[str]] = None
+    """A few of the values: `scrapeapi heal` recognises a moved field by them."""
 
 
 class EndpointBaseline(BaseModel):
