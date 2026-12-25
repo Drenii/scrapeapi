@@ -2,10 +2,10 @@
 
 **Turn a website that has no API into one.** Give it an address, and get a REST API and a Python client for the data on that site.
 
+[![Try it live](https://img.shields.io/badge/Try%20it%20live-4f46e5?style=for-the-badge)](https://scrapeapi-demo.onrender.com)
+
 [![tests](https://github.com/Drenii/scrapeapi/actions/workflows/tests.yml/badge.svg)](https://github.com/Drenii/scrapeapi/actions/workflows/tests.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb)
-[![Open in GitHub Codespaces](https://img.shields.io/badge/Codespaces-open%20the%20studio-24292f?logo=github)](https://codespaces.new/Drenii/scrapeapi?quickstart=1)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ```
@@ -31,7 +31,7 @@ GET /product?url=/catalogue/a-light-in-the-attic_1000/index.html
 - **Notices when a site changes.** `check` says which fields broke, and `heal` looks for where they went.
 - **You stay in control.** Every API is one readable YAML file that you can edit.
 
-![The scrapeapi studio, showing an API generated from a bookshop](docs/studio.png)
+[![The scrapeapi studio, showing an API generated from a bookshop](docs/studio.png)](https://scrapeapi-demo.onrender.com)
 
 ## Contents
 
@@ -54,15 +54,11 @@ playwright install chromium
 
 ## Quick start
 
-### Without installing anything
+### Online
 
-**The studio, in GitHub Codespaces.** [Open a codespace](https://codespaces.new/Drenii/scrapeapi?quickstart=1) and wait a few minutes while it sets itself up. The studio then opens in a tab next to the code. For a full browser window, open the **Ports** tab and click the globe next to port 8000.
+Open the [live demo](https://scrapeapi-demo.onrender.com), paste an address or pick an example, and get a working API. There is nothing to install and no account to create. The demo limits how much it reads, does not run JavaScript, and deletes your APIs after an hour without use.
 
-It needs a GitHub account and counts towards your own Codespaces allowance, so [stop or delete the codespace](https://github.com/codespaces) when you are done. The studio is private to you: leave the port's visibility on **Private**.
-
-**A short demo, in Google Colab.** [Open the demo in Google Colab](https://colab.research.google.com/github/Drenii/scrapeapi/blob/main/examples/demo.ipynb), enter a website, and run the steps. It needs a Google account. For a site that loads its data with JavaScript, tick **uses_javascript** in step 2.
-
-### In the browser
+### In the browser, on your computer
 
 ```
 scrapeapi studio
@@ -240,7 +236,7 @@ No set of rules fits every website. Some pages come out incomplete or with odd f
 | Command | What it does |
 |---|---|
 | `scrapeapi studio` | Open the web page to build and try APIs |
-| `scrapeapi demo` | Run the studio as a public website, with limits for strangers |
+| `scrapeapi demo` | Host the studio as a public website, with limits for visitors |
 | `scrapeapi generate URL` | Build an API from one page |
 | `scrapeapi learn URL` | Study a site and build an API for all of it |
 | `scrapeapi run SPEC ENDPOINT [key=value ...]` | Call an endpoint and print JSON |
@@ -284,9 +280,7 @@ scrapeapi is built to be a polite visitor. By default it:
 
 You are responsible for how you use it. Read a site's terms before you collect its data, and take care with personal data and copyrighted text.
 
-The studio fetches any address it is given. It has no login, so keep it on your own computer or in a private codespace, and don't expose it to the internet. It refuses requests that other websites try to send to it.
-
-To let strangers try it, run `scrapeapi demo` instead. Each visitor gets a separate studio that is kept in memory and deleted after an hour without use. The demo connects only to public internet addresses, limits requests, time and size, and has no browser and no spec editing. Run it as one process. [render.yaml](render.yaml) sets it up on Render.
+The studio has no login, so keep it on your own computer. To host it for other people, use `scrapeapi demo`: it gives each visitor a separate studio, connects only to public internet addresses, and limits requests, time and size.
 
 ## Development
 
