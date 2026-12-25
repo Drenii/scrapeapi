@@ -4,6 +4,8 @@
 
 [![Try it live](https://img.shields.io/badge/Try%20it%20live-4f46e5?style=for-the-badge)](https://scrapeapi-demo.onrender.com)
 
+Try it in your browser, or [install it on your own computer](#install) for free, without the demo's limits.
+
 [![tests](https://github.com/Drenii/scrapeapi/actions/workflows/tests.yml/badge.svg)](https://github.com/Drenii/scrapeapi/actions/workflows/tests.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -56,7 +58,7 @@ playwright install chromium
 
 ### Online
 
-Open the [live demo](https://scrapeapi-demo.onrender.com), paste an address or pick an example, and get a working API. There is nothing to install and no account to create. The demo limits how much it reads, does not run JavaScript, and deletes your APIs after an hour without use.
+Open the [live demo](https://scrapeapi-demo.onrender.com), paste an address or pick an example, and get a working API. There is nothing to install and no account to create. The demo limits how much it reads, does not run JavaScript, and deletes your APIs after an hour without use. To work without these limits, [install scrapeapi](#install) on Windows, macOS or Linux and run the same studio on your own computer.
 
 ### In the browser, on your computer
 
