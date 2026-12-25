@@ -1,0 +1,16 @@
+# The public demo on Render: https://dashboard.render.com/blueprints
+# It holds no secrets and no database. To take it offline, click "Suspend" in Render.
+services:
+  - type: web
+    name: scrapeapi-demo
+    runtime: python
+    plan: free
+    region: frankfurt
+    numInstances: 1
+    buildCommand: pip install .
+    startCommand: scrapeapi demo --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"

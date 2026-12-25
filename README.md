@@ -240,6 +240,7 @@ No set of rules fits every website. Some pages come out incomplete or with odd f
 | Command | What it does |
 |---|---|
 | `scrapeapi studio` | Open the web page to build and try APIs |
+| `scrapeapi demo` | Run the studio as a public website, with limits for strangers |
 | `scrapeapi generate URL` | Build an API from one page |
 | `scrapeapi learn URL` | Study a site and build an API for all of it |
 | `scrapeapi run SPEC ENDPOINT [key=value ...]` | Call an endpoint and print JSON |
@@ -284,6 +285,8 @@ scrapeapi is built to be a polite visitor. By default it:
 You are responsible for how you use it. Read a site's terms before you collect its data, and take care with personal data and copyrighted text.
 
 The studio fetches any address it is given. It has no login, so keep it on your own computer or in a private codespace, and don't expose it to the internet. It refuses requests that other websites try to send to it.
+
+To let strangers try it, run `scrapeapi demo` instead. Each visitor gets a separate studio that is kept in memory and deleted after an hour without use. The demo connects only to public internet addresses, limits requests, time and size, and has no browser and no spec editing. Run it as one process. [render.yaml](render.yaml) sets it up on Render.
 
 ## Development
 

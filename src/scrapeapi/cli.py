@@ -293,6 +293,18 @@ def _cmd_serve(args) -> int:
     return 0
 
 
+def _cmd_demo(args) -> int:
+    import uvicorn
+
+    from .demo import create_demo
+
+    print(f"scrapeapi demo running at http://{args.host}:{args.port}  (Ctrl+C to stop)", file=sys.stderr)
+    # one worker: visitors and limits are kept in memory
+    uvicorn.run(create_demo(), host=args.host, port=args.port, log_level="warning", proxy_headers=False,
+                server_header=False)
+    return 0
+
+
 def _cmd_studio(args) -> int:
     import webbrowser
 
@@ -391,6 +403,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.set_defaults(func=_cmd_serve)
+
+    d = sub.add_parser("demo", help="run the studio as a public website, with limits for strangers")
+    d.add_argument("--host", default="127.0.0.1")
+    d.add_argument("--port", type=int, default=8000)
+    d.set_defaults(func=_cmd_demo)
 
     st = sub.add_parser("studio", help="open the web page to generate and try APIs for any website")
     st.add_argument("--dir", default="apis", help="folder where generated APIs are saved (default: apis)")

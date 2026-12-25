@@ -103,6 +103,14 @@
   .muted { color: var(--muted); }
   textarea.spec { width: 100%; min-height: 380px; font-family: var(--mono); font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; resize: vertical; }
   .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .demo-only, .demo .local-only { display: none !important; }
+  .demo .demo-only { display: revert !important; }
+  .steps { max-width: 880px; margin: 20px auto 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; list-style: none; text-align: left; font-size: 14px; color: var(--muted); }
+  .demo .steps.demo-only { display: grid !important; }
+  .steps li { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .steps b { display: block; color: var(--ink); }
+  @media (max-width: 640px) { .steps { grid-template-columns: 1fr; } header.top { padding: 12px 16px; } .hero h1 { font-size: 26px; } form.gen { flex-direction: column; } }
+  footer { max-width: 880px; margin: 0 auto 40px; padding: 0 24px; text-align: center; font-size: 13px; color: var(--muted); }
   .welcome { text-align: center; color: var(--muted); padding: 50px 20px; }
   .welcome b { color: var(--ink); }
 </style>
@@ -111,7 +119,9 @@
 <header class="top">
   <div class="logo">scrape<span>api</span> studio</div>
   <div class="spacer"></div>
-  <a href="/api/docs" target="_blank">Studio API docs</a>
+  <a class="local-only" href="/api/docs" target="_blank">Studio API docs</a>
+  <a class="demo-only" href="https://github.com/Drenii/scrapeapi#install" target="_blank" rel="noopener">Install</a>
+  <a class="demo-only" href="https://github.com/Drenii/scrapeapi" target="_blank" rel="noopener">GitHub</a>
 </header>
 
 <section class="hero">
@@ -122,12 +132,12 @@
     <button class="btn primary" id="gen-btn" type="submit">Generate API</button>
   </form>
   <div class="options">
-    <label title="Opens the page once in a headless browser to find the hidden API it loads its data from">Find hidden APIs with a browser
+    <label class="local-only" title="Opens the page once in a headless browser to find the hidden API it loads its data from">Find hidden APIs with a browser
       <select id="browser" style="border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:3px 6px">
         <option value="auto">when needed</option><option value="always">always</option><option value="never">never</option>
       </select></label>
-    <label title="Slowest: renders every page in a browser. Only for sites where nothing else works"><input type="checkbox" id="render-js"> Render every page in a browser</label>
-    <label title="Reads up to 25 pages, works out which kinds of pages the site has, and makes an endpoint for each"><input type="checkbox" id="whole-site"> Study the whole site</label>
+    <label class="local-only" title="Slowest: renders every page in a browser. Only for sites where nothing else works"><input type="checkbox" id="render-js"> Render every page in a browser</label>
+    <label title="Reads a sample of the pages, works out which kinds of pages the site has, and makes an endpoint for each"><input type="checkbox" id="whole-site"> Study the whole site</label>
     <label>Name <input type="text" id="api-name" placeholder="optional"></label>
   </div>
   <div class="options">
@@ -140,6 +150,11 @@
     <span class="chip" data-url="https://webscraper.io/test-sites/e-commerce/static/computers/laptops">webscraper.io laptops</span>
     <span class="chip" data-url="https://quotes.toscrape.com/">quotes.toscrape.com</span>
   </div>
+  <ol class="steps demo-only">
+    <li><b>1. Paste an address</b>Or click an example above.</li>
+    <li><b>2. Get an API</b>It finds the records, names the fields and works out the pages.</li>
+    <li><b>3. Use it</b>Call it from your code, or download JSON or CSV.</li>
+  </ol>
 </section>
 <div class="status" id="status"></div>
 
@@ -152,11 +167,16 @@
     <div class="panel welcome"><b>No API selected.</b><br>Generate one above, or pick one from the list.</div>
   </main>
 </div>
+<footer class="demo-only">This is a limited demo. Addresses you enter are read by our server, and your APIs are deleted after an hour without use.
+  It follows each site's robots.txt. Please only use it for public data that you are allowed to collect.
+  The <a href="https://github.com/Drenii/scrapeapi#install" target="_blank" rel="noopener">full version</a> is free, runs on your own computer and also reads JavaScript sites.
+  <a href="https://github.com/Drenii/scrapeapi/issues" target="_blank" rel="noopener">Report a problem</a></footer>
 
 <script>
 "use strict";
+const DEMO = null;  // the public demo fills this in
 const $ = (sel) => document.querySelector(sel);
-const state = { sites: [], current: null };
+const state = { sites: [], current: null, base: "" };
 
 // Build DOM nodes; all text goes in as text, never as HTML (scraped content is untrusted).
 function h(tag, attrs = {}, ...children) {
@@ -195,6 +215,7 @@ function formatsTable(formats) {
 
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
+  state.base = res.headers.get("X-Demo-Base") || state.base;
   const type = res.headers.get("content-type") || "";
   const body = type.includes("json") ? await res.json() : await res.text();
   if (!res.ok) {
@@ -244,7 +265,7 @@ $("#gen-form").addEventListener("submit", async (ev) => {
     btn.disabled = false;
     return;
   }
-  setStatus(wholeSite ? `Studying ${url}: reading up to 25 pages to see how the site is organised. This can take a minute…`
+  setStatus(wholeSite ? `Studying ${url}: reading up to ${DEMO ? DEMO.learnPages : 25} pages to see how the site is organised. This can take a minute…`
     : `Analyzing ${url}: reading the page, finding the data, checking one item page…`, "", true);
   try {
     const res = await api("/api/generate", {
@@ -265,6 +286,7 @@ $("#gen-form").addEventListener("submit", async (ev) => {
 });
 document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
   $("#url").value = c.dataset.url; $("#url").focus();
+  if (DEMO && !$("#gen-btn").disabled) $("#gen-form").requestSubmit();
 }));
 
 // ---------- detail ----------
@@ -274,7 +296,7 @@ async function selectSite(name, preview = null) {
   let site;
   try { site = await api(`/api/sites/${encodeURIComponent(name)}`); }
   catch (e) { return setStatus(e.message, "err"); }
-  const base = `/sites/${name}`;
+  const base = `${state.base}/sites/${name}`;
   const main = $("#detail");
   main.replaceChildren(
     h("div", { class: "panel" },
@@ -291,11 +313,11 @@ async function selectSite(name, preview = null) {
         h("summary", { class: "muted", style: "cursor:pointer;font-size:14px" }, `${site.formats.length} formats found on this site`),
         formatsTable(site.formats)) : null),
     ...Object.entries(site.endpoints).map(([ep, info]) => endpointCard(site, ep, info, preview && preview[ep])),
-    specEditor(site));
+    DEMO ? specView(site) : specEditor(site));
 }
 
 function endpointCard(site, ep, info, preview) {
-  const path = `/sites/${site.name}/${ep}`;
+  const path = `${state.base}/sites/${site.name}/${ep}`;
   const inputs = {};
   const controls = h("div", { class: "controls" });
   for (const [p, spec] of Object.entries(info.params)) {
@@ -313,15 +335,15 @@ function endpointCard(site, ep, info, preview) {
   controls.append(sendBtn);
 
   if (info.returns === "list") {
-    const pages = h("input", { type: "number", min: 1, max: 200, value: 10, style: "width:80px;min-width:0" });
+    const pages = h("input", { type: "number", min: 1, max: DEMO ? DEMO.exportPages : 200, value: DEMO ? DEMO.exportPages : 10, style: "width:80px;min-width:0" });
     const fmt = h("select", {}, h("option", { value: "json" }, "JSON"), h("option", { value: "csv" }, "CSV (Excel)"));
-    const canCrawl = site.crawl && site.crawl.list === ep;
+    const canCrawl = !DEMO && site.crawl && site.crawl.list === ep;
     const details = h("input", { type: "checkbox" });
-    const allBtn = h("button", { class: "btn", onclick: () => exportAll(site.name, ep, pages.value, fmt.value, details.checked, allBtn) }, "Fetch all data");
+    const allBtn = h("button", { class: "btn", onclick: () => exportAll(site.name, ep, pages.value, fmt.value, details.checked, allBtn) }, DEMO ? "Download data" : "Fetch all data");
     controls.append(h("div", { class: "divider" }),
       h("label", {}, info.paginated ? "Max pages" : "Max pages (1 page)", pages), h("label", {}, "Format", fmt),
       canCrawl ? h("label", { title: `Also fetches /${site.crawl.detail} for every item (one request per item)` },
-        "With details", h("span", { style: "display:flex;align-items:center;gap:5px;min-height:32px;color:var(--ink)" }, details, `/${site.crawl.detail}`)) : null,
+        "With details", h("span", { style: "display:flex;align-items:center;gap:5px;min-height:32px;color:var(--ink)" }, details, `/${site.crawl.detail}`)) : "",
       allBtn);
   }
 
@@ -350,7 +372,7 @@ function endpointCard(site, ep, info, preview) {
   updateUrl();
 
   const card = h("div", { class: "panel", id: `ep-${ep}` },
-    h("div", { class: "ep-head" }, h("span", { class: "method" }, "GET"), h("span", { class: "path" }, path)),
+    h("div", { class: "ep-head" }, h("span", { class: "method" }, "GET"), h("span", { class: "path" }, `/${ep}`)),
     h("div", { class: "desc" }, info.description),
     h("div", { class: "fields" }, info.fields.length ? info.fields.map((f) => h("span", { class: "field" }, f))
       : h("span", { class: "muted", style: "font-size:13px" }, "Returns the records exactly as the site's API sends them")),
@@ -407,7 +429,7 @@ function cell(key, value, site) {
   if (value == null || value === "") return h("span", { class: "muted" }, "—");
   if (Array.isArray(value)) return value.map((v) => h("span", { class: "tag" }, typeof v === "object" ? JSON.stringify(v) : v));
   if (typeof value === "object") {
-    if ("amount" in value) return `${value.currency ?? ""}${value.amount}`;
+    if ("amount" in value) return `${value.currency ?? ""}${typeof value.amount === "number" && !Number.isInteger(value.amount) && value.amount >= 1 ? value.amount.toFixed(2) : value.amount}`;
     if (key === "structured") return h("span", { class: "muted" }, `${Object.keys(value).length} schema.org fields (see JSON)`);
     return h("div", { class: "kv" }, Object.entries(value).slice(0, 12).map(([k, v]) =>
       h("div", {}, h("b", {}, k + ": "), typeof v === "object" ? JSON.stringify(v) : String(v))));
@@ -459,6 +481,14 @@ async function exportAll(name, ep, maxPages, format, details, btn) {
   } catch (e) {
     setStatus(e.message, "err");
   } finally { btn.disabled = false; }
+}
+
+function specView(site) {
+  return h("details", { class: "panel" },
+    h("summary", { style: "cursor:pointer;font-weight:600" }, "See the spec: the whole API in one file"),
+    h("p", { class: "muted", style: "font-size:14px" }, "Download it and run it on your own computer, where you can also edit it: ",
+      h("code", {}, `scrapeapi serve ${site.name}.yaml`)),
+    h("pre", {}, site.yaml));
 }
 
 function specEditor(site) {

@@ -88,18 +88,23 @@ def summary(spec: SiteSpec) -> dict:
 
 
 class Studio:
-    def __init__(self, directory: str | Path = "apis",
+    site_class = Site
+
+    def __init__(self, directory: str | Path | None = "apis",
                  fetcher_factory: Callable[[Settings], Fetcher] | None = None,
-                 host: str = "127.0.0.1"):
-        self.dir = Path(directory)
-        self.dir.mkdir(parents=True, exist_ok=True)
+                 host: str | None = "127.0.0.1"):
+        """`directory=None` keeps the APIs in memory only. `host=None` answers to any address."""
+        self.dir = Path(directory) if directory is not None else None
+        if self.dir:
+            self.dir.mkdir(parents=True, exist_ok=True)
         self.fetcher_factory = fetcher_factory or Fetcher
         self.sites: dict[str, Site] = {}
         self.lock = threading.Lock()
         self.app = FastAPI(title="scrapeapi studio", docs_url="/api/docs", openapi_url="/api/openapi.json")
-        self.app.add_middleware(LocalOnly, host=host)
+        if host is not None:
+            self.app.add_middleware(LocalOnly, host=host)
         self._add_routes()
-        for path in sorted(self.dir.glob("*.yaml")):
+        for path in sorted(self.dir.glob("*.yaml")) if self.dir else ():
             try:
                 self.install(SiteSpec.load(path), save=False)
             except (ValidationError, yaml.YAMLError, OSError) as e:
@@ -109,9 +114,9 @@ class Studio:
     def install(self, spec: SiteSpec, save: bool = True, fetcher: Fetcher | None = None) -> Site:
         if not NAME_RE.match(spec.name):
             raise ValueError("name must be 1-64 characters: lowercase letters, digits, _")
-        site = Site(spec, fetcher=fetcher or self.fetcher_factory(spec.settings))
+        site = self.site_class(spec, fetcher=fetcher or self.fetcher_factory(spec.settings))
         with self.lock:
-            if save:
+            if save and self.dir:
                 spec.save(self.dir / f"{spec.name}.yaml")
             self._unmount(spec.name)
             self.app.mount(f"/sites/{spec.name}", create_app(spec, site=site), name=f"site-{spec.name}")
@@ -122,7 +127,8 @@ class Studio:
         with self.lock:
             self.sites.pop(name, None)
             self._unmount(name)
-            (self.dir / f"{name}.yaml").unlink(missing_ok=True)
+            if self.dir:
+                (self.dir / f"{name}.yaml").unlink(missing_ok=True)
 
     def _unmount(self, name: str) -> None:
         path = f"/sites/{name}"
@@ -141,6 +147,12 @@ class Studio:
         while name in self.sites and self.sites[name].spec.source not in (None, source):
             name, k = f"{wanted}_{k}", k + 1
         return name
+
+    def _build(self, req: GenerateRequest, url: str, name: str, settings: Settings, fetcher: Fetcher) -> SiteSpec:
+        browser = req.browser if req.browser in ("auto", "always", "never") else "auto"
+        if req.whole_site:
+            return learn(url, name=name, settings=settings, fetcher=fetcher, browser=browser).spec
+        return generate(url, name=name, settings=settings, fetcher=fetcher, browser=browser, want=req.want)
 
     # -- HTTP -------------------------------------------------------------------
     def _add_routes(self) -> None:
@@ -163,12 +175,7 @@ class Studio:
             fetcher = self.fetcher_factory(settings)
             wanted = _clean_name(req.name) if req.name else _site_name(url)
             try:
-                browser = req.browser if req.browser in ("auto", "always", "never") else "auto"
-                if req.whole_site:
-                    spec = learn(url, name=wanted, settings=settings, fetcher=fetcher, browser=browser).spec
-                else:
-                    spec = generate(url, name=wanted, settings=settings, fetcher=fetcher, browser=browser,
-                                    want=req.want)
+                spec = self._build(req, url, wanted, settings, fetcher)
             except GenerationError as e:
                 raise HTTPException(422, str(e))
             except BlockedByRobots as e:

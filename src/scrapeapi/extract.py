@@ -328,8 +328,9 @@ def _xml_root(data: bytes | str):
     if isinstance(data, str):
         data = data.encode("utf-8")
     if data[:2] == b"\x1f\x8b":  # sitemap.xml.gz
-        import gzip
-        data = gzip.decompress(data)
+        import zlib
+        # 50 MB is the largest a sitemap may be; a tiny file can unpack to gigabytes
+        data = zlib.decompressobj(31).decompress(data, 50_000_000)
     parser = etree.XMLParser(recover=True, resolve_entities=False, no_network=True, huge_tree=False)
     return etree.fromstring(data.lstrip(), parser=parser)
 
