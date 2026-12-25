@@ -44,13 +44,13 @@ GET /product?url=/catalogue/a-light-in-the-attic_1000/index.html
 scrapeapi needs Python 3.10 or newer and is tested on Windows, macOS and Linux.
 
 ```
-pip install "scrapeapi @ git+https://github.com/Drenii/scrapeapi"
+pip install "scrapeapi @ https://github.com/Drenii/scrapeapi/archive/main.zip"
 ```
 
 Some websites load their data with JavaScript. To read those, add the browser support:
 
 ```
-pip install "scrapeapi[render] @ git+https://github.com/Drenii/scrapeapi"
+pip install "scrapeapi[render] @ https://github.com/Drenii/scrapeapi/archive/main.zip"
 playwright install chromium
 ```
 

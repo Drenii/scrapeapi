@@ -110,6 +110,11 @@
   .steps li { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
   .steps b { display: block; color: var(--ink); }
   @media (max-width: 640px) { .steps { grid-template-columns: 1fr; } header.top { padding: 12px 16px; } .hero h1 { font-size: 26px; } form.gen { flex-direction: column; } }
+  .install { max-width: 880px; margin: 0 auto 26px; padding: 0 24px; }
+  .install h2 { font-size: 18px; margin: 0 0 4px; }
+  .install p { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+  .install .panel { margin: 0; }
+  .install .urlbox { margin-top: 8px; }
   footer { max-width: 880px; margin: 0 auto 40px; padding: 0 24px; text-align: center; font-size: 13px; color: var(--muted); }
   .welcome { text-align: center; color: var(--muted); padding: 50px 20px; }
   .welcome b { color: var(--ink); }
@@ -120,7 +125,7 @@
   <div class="logo">scrape<span>api</span> studio</div>
   <div class="spacer"></div>
   <a class="local-only" href="/api/docs" target="_blank">Studio API docs</a>
-  <a class="demo-only" href="https://github.com/Drenii/scrapeapi#install" target="_blank" rel="noopener">Install</a>
+  <a class="demo-only" href="#install">Install</a>
   <a class="demo-only" href="https://github.com/Drenii/scrapeapi" target="_blank" rel="noopener">GitHub</a>
 </header>
 
@@ -150,6 +155,7 @@
     <span class="chip" data-url="https://webscraper.io/test-sites/e-commerce/static/computers/laptops">webscraper.io laptops</span>
     <span class="chip" data-url="https://quotes.toscrape.com/">quotes.toscrape.com</span>
   </div>
+  <p class="demo-only" style="margin:14px 0 0;font-size:14px">This demo has limits. You can also <a href="#install">install it free on your own computer</a>.</p>
   <ol class="steps demo-only">
     <li><b>1. Paste an address</b>Or click an example above.</li>
     <li><b>2. Get an API</b>It finds the records, names the fields and works out the pages.</li>
@@ -167,9 +173,17 @@
     <div class="panel welcome"><b>No API selected.</b><br>Generate one above, or pick one from the list.</div>
   </main>
 </div>
+<section class="install demo-only" id="install">
+  <div class="panel">
+    <h2>Install it on your own computer</h2>
+    <p>Free, without the limits of this demo, and it can read JavaScript sites too. Works on Windows, macOS and Linux with Python 3.10 or newer.</p>
+    <div class="urlbox"><code>pip install "scrapeapi @ https://github.com/Drenii/scrapeapi/archive/main.zip"</code><button class="btn small" type="button">Copy</button></div>
+    <div class="urlbox"><code>scrapeapi studio</code><button class="btn small" type="button">Copy</button></div>
+    <p style="margin:12px 0 0">The second command opens this same page on your computer. <a href="https://github.com/Drenii/scrapeapi#install" target="_blank" rel="noopener">Full install guide</a></p>
+  </div>
+</section>
 <footer class="demo-only">This is a limited demo. Addresses you enter are read by our server, and your APIs are deleted after an hour without use.
   It follows each site's robots.txt. Please only use it for public data that you are allowed to collect.
-  The <a href="https://github.com/Drenii/scrapeapi#install" target="_blank" rel="noopener">full version</a> is free, runs on your own computer and also reads JavaScript sites.
   <a href="https://github.com/Drenii/scrapeapi/issues" target="_blank" rel="noopener">Report a problem</a></footer>
 
 <script>
@@ -283,6 +297,10 @@ $("#gen-form").addEventListener("submit", async (ev) => {
   } finally {
     btn.disabled = false;
   }
+});
+document.querySelectorAll(".install .urlbox").forEach((box) => {
+  const btn = box.querySelector("button");
+  btn.addEventListener("click", () => copy(box.querySelector("code").textContent, btn));
 });
 document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
   $("#url").value = c.dataset.url; $("#url").focus();

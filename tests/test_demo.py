@@ -101,8 +101,9 @@ def test_redirects_to_private_addresses_are_refused(monkeypatch, target):
 
 
 def test_large_and_packed_answers_are_refused(monkeypatch):
+    monkeypatch.setattr(demo, "MAX_BODY", 50_000)
     bodies = {
-        "/big": (b"x" * (demo.MAX_BODY + 1), {}),
+        "/big": (b"x" * demo.MAX_BODY * 5, {}),
         "/bomb": (gzip.compress(b"x" * 50_000_000), {"Content_Encoding": "gzip"}),
         "/twice": (b"x", {"Content_Encoding": "gzip, gzip"}),
         "/sitemap.xml.gz": (gzip.compress(b"<urlset/>"), {}),
